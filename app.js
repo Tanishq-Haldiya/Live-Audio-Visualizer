@@ -49,9 +49,61 @@ class AudioVisualizer {
         this.lastTime = 0;
         this.frameCount = 0;
         
+        // File playback position tracking (for synced lyrics)
+        this.fileStartTime = null;
+        this.fileDuration = null;
+        
         this.initializeElements();
         this.setupEventListeners();
         this.setupInactivityFade();
+        this.setupLyrics();
+    }
+    
+    setupLyrics() {
+        this.lyrics = new LyricsController();
+        this.recognizer = new SongRecognizer({
+            onStatus: (text) => this.lyrics.setWaiting(text),
+            onPause: (paused) => this.lyrics.setPaused(paused),
+            onMatch: (track) => {
+                if (!track) {
+                    this.lyrics.clear();
+                    this.lyrics.setWaiting('Listening…');
+                    return;
+                }
+                this.lyrics.setClock(() => this.recognizer.getPosition());
+                this.lyrics.setTrack(track);
+            }
+        });
+        this.lyrics.onIdentifyRequest = () => {
+            if (!this.lyrics.autoIdentify) {
+                this.lyrics.setWaiting('Turn on auto-identify to recognize songs');
+                return;
+            }
+            this.recognizer.identifyNow();
+        };
+        this.lyrics.onAutoIdentifyChange = (on) => {
+            if (this.audioSourceType !== 'mic' && this.audioSourceType !== 'system') return;
+            if (on) {
+                this.startRecognition();
+            } else {
+                this.recognizer.detach();
+                this.lyrics.clear();
+            }
+        };
+    }
+    
+    startRecognition() {
+        this.lyrics.clear();
+        if (!this.lyrics.autoIdentify || !this.source) return;
+        this.lyrics.setWaiting('Listening…');
+        this.recognizer.attach(this.audioContext, this.source);
+    }
+    
+    getFilePosition() {
+        if (this.fileStartTime === null || !this.fileDuration || !this.audioContext) return null;
+        const latency = (this.audioContext.outputLatency || 0) + (this.audioContext.baseLatency || 0);
+        const t = this.audioContext.currentTime - this.fileStartTime - latency;
+        return ((t % this.fileDuration) + this.fileDuration) % this.fileDuration;
     }
     
     initializeElements() {
@@ -259,6 +311,8 @@ class AudioVisualizer {
             this.setupAudioProcessing(stream);
             this.updateStatus('Recording (Microphone)', 'success');
             this.updateAudioButtons('mic');
+            this.lyrics.setSource('mic');
+            this.startRecognition();
             if (this.resetUiIdle) {
                 this.resetUiIdle();
             }
@@ -334,6 +388,8 @@ class AudioVisualizer {
             this.setupAudioProcessing(stream);
             this.updateStatus('Live PC Audio', 'success');
             this.updateAudioButtons('system');
+            this.lyrics.setSource('system');
+            this.startRecognition();
             if (this.resetUiIdle) {
                 this.resetUiIdle();
             }
@@ -360,6 +416,7 @@ class AudioVisualizer {
                 await this.audioContext.resume();
             }
             
+            const tagsPromise = AudioTags.read(file);
             const arrayBuffer = await file.arrayBuffer();
             const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
             
@@ -367,6 +424,19 @@ class AudioVisualizer {
             this.playAudioBuffer(audioBuffer);
             this.updateStatus('Playing File', 'success');
             this.updateAudioButtons('file');
+            
+            // Lyrics: song info comes from the file's tags (or its name); position is exact
+            this.lyrics.clear();
+            this.lyrics.setSource('file');
+            const tags = await tagsPromise;
+            if (this.audioSourceType === 'file' && this.source && this.source.buffer === audioBuffer) {
+                if (tags && tags.title) {
+                    this.lyrics.setClock(() => this.getFilePosition());
+                    this.lyrics.setTrack({ title: tags.title, artist: tags.artist || '', album: tags.album || '', duration: audioBuffer.duration });
+                } else {
+                    this.lyrics.setWaiting('No song info in this file — lyrics unavailable');
+                }
+            }
             if (this.resetUiIdle) {
                 this.resetUiIdle();
             }
@@ -404,6 +474,8 @@ class AudioVisualizer {
         this.source.connect(this.audioContext.destination);
         
         this.source.start(0);
+        this.fileStartTime = this.audioContext.currentTime;
+        this.fileDuration = audioBuffer.duration;
         this.isPlaying = true;
     }
     
@@ -446,6 +518,14 @@ class AudioVisualizer {
         if (audioFileInput) {
             audioFileInput.value = '';
         }
+        
+        if (this.recognizer) this.recognizer.detach();
+        if (this.lyrics) {
+            this.lyrics.clear();
+            this.lyrics.setSource('none');
+        }
+        this.fileStartTime = null;
+        this.fileDuration = null;
         
         this.isPlaying = false;
         this.audioSourceType = 'none';
@@ -495,6 +575,10 @@ class AudioVisualizer {
                         this.drawParticles();
                         break;
                 }
+            }
+            
+            if (this.lyrics) {
+                this.lyrics.update();
             }
             
             this.animationId = requestAnimationFrame(animate);
@@ -881,5 +965,6 @@ class AudioVisualizer {
 
 // Initialize the visualizer when the page loads
 window.addEventListener('DOMContentLoaded', () => {
-    new AudioVisualizer();
+    // Exposed for debugging from the browser console
+    window.visualizer = new AudioVisualizer();
 });

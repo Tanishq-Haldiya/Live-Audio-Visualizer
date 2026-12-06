@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Live Audio Visualizer</title>
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
     <!-- Welcome Screen -->
@@ -19,6 +19,7 @@
                     <li>Choose from 5 different visualization modes</li>
                     <li>Customize colors, sensitivity, and other settings</li>
                     <li>Upload audio files as an alternative source</li>
+                    <li>See timed lyrics for the song that's playing</li>
                 </ul>
             </div>
             <div class="welcome-actions">
@@ -110,6 +111,35 @@
                     </div>
                 </div>
 
+                <!-- Lyrics -->
+                <div class="control-section">
+                    <h3>Lyrics</h3>
+                    <div class="control-group">
+                        <label class="checkbox-row">
+                            <input type="checkbox" id="lyricsEnabled" checked>
+                            <span>Show lyrics <kbd>L</kbd></span>
+                        </label>
+                        <label class="checkbox-row">
+                            <input type="checkbox" id="autoIdentify" checked>
+                            <span>Auto-identify songs (PC audio / mic)</span>
+                        </label>
+                        <p class="control-note">To identify songs from PC audio or the mic, short audio clips (about 10 s) are sent to ACRCloud. Uploaded files use their own tags instead, and no audio leaves your device.</p>
+                    </div>
+                    <div class="control-group">
+                        <span class="form-label">Timing <kbd>[</kbd> <kbd>]</kbd></span>
+                        <div class="offset-row">
+                            <button id="lyricsEarlier" class="btn btn--outline btn--sm" title="Show lyrics earlier">&minus;0.25 s</button>
+                            <span id="lyricsOffsetValue" class="offset-value">0.00 s</span>
+                            <button id="lyricsLater" class="btn btn--outline btn--sm" title="Show lyrics later">+0.25 s</button>
+                        </div>
+                    </div>
+                    <div class="control-group">
+                        <button id="identifyNow" class="btn btn--secondary" disabled>Identify Song Now</button>
+                        <p id="lyricsPanelStatus" class="control-note">—</p>
+                        <p class="control-note">Lyrics by <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a></p>
+                    </div>
+                </div>
+
                 <!-- Additional Controls -->
                 <div class="control-section">
                     <h3>Display</h3>
@@ -118,6 +148,17 @@
                     </div>
                 </div>
             </div>
+        </div>
+
+        <!-- Lyrics Overlay -->
+        <div id="lyricsOverlay" class="lyrics-overlay hidden">
+            <div class="lyrics-meta">
+                <span id="lyricsTrack" class="lyrics-track"></span>
+                <span id="lyricsStatus" class="lyrics-status"></span>
+            </div>
+            <div id="lyricsPrev" class="lyrics-line lyrics-line--prev"></div>
+            <div id="lyricsCurrent" class="lyrics-line lyrics-line--current"></div>
+            <div id="lyricsNext" class="lyrics-line lyrics-line--next"></div>
         </div>
 
         <!-- Status Display -->
@@ -136,6 +177,10 @@
         </div>
     </div>
 
-    <script src="app.js?v=14"></script>
+    <script src="config.js?v=1"></script>
+    <script src="tags.js?v=1"></script>
+    <script src="lyrics.js?v=1"></script>
+    <script src="recognizer.js?v=1"></script>
+    <script src="app.js?v=15"></script>
 </body>
 </html>

@@ -28,6 +28,12 @@ Experience audio visualization with **internal PC audio loopback (Spotify, YouTu
 4. **Spectrogram**: Hardware-accelerated waterfall spectrogram streaming continuous top-scanline frequency history at a locked 60 FPS.
 5. **Reactive Particles**: Floating particle physics field with dynamic velocity impulses triggered by real-time bass kicks, mids, and treble hits.
 
+### 🎤 Automatic Song Detection & Timed Lyrics
+- **Synced lyrics overlay**: The current line shows large with a karaoke-style fill, with the previous and next lines dimmed. Lyrics come from [LRCLIB](https://lrclib.net), a free, open lyrics database.
+- **Uploaded files**: The song is read from the file's tags (ID3 for MP3, Vorbis comments for FLAC/OGG/Opus) or from an `Artist - Title` filename. Sync is exact because the position comes from the player itself. No audio leaves your device.
+- **PC audio & microphone**: A ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) through a small Cloudflare Worker proxy (see [`worker/`](worker/README.md)). The app re-checks every ~30 s to follow song changes and correct drift, and pauses the lyrics while the audio is silent.
+- **Timing controls**: Nudge lyrics ±0.25 s with `[` / `]` (saved separately for each audio source), toggle them with `L`, or click **Identify Song Now**.
+
 ### 🧠 Intelligent Audio Processing & Dynamic Scaling
 - **Dynamic Audio Stream Cutoff Tracking**: Streaming platforms (YouTube, Spotify) and lossy codecs (Opus, AAC, MP3) cap audio above ~15.5 kHz – 16 kHz. In PC Audio mode, the visualizer dynamically detects the active high-frequency ceiling of the audio stream and stretches bars to 100% of the canvas width, eliminating trailing dead bars.
 - **Microphone Full-Spectrum Mode**: Retains the complete uncropped $0\text{ Hz} \to 24\text{ kHz}$ acoustic spectrum when microphone input is active.
@@ -90,6 +96,11 @@ No build tools, Node modules, or package managers required!
 1. Click **"Start with Microphone"**.
 2. Grant microphone permissions when prompted by your browser.
 
+### Showing Lyrics
+- **Files**: Upload a tagged MP3/FLAC/OGG, or a file named like `Artist - Title.mp3`. Lyrics appear automatically.
+- **PC audio / mic**: Leave **Auto-identify songs** on in the *Lyrics* panel. After ~6 s of music, the song is identified and the lyrics show up. This needs the recognition Worker to be deployed and its URL set in [`config.js`](config.js) ([setup guide](worker/README.md)).
+- **Privacy**: In PC audio and microphone mode, short audio clips are sent to ACRCloud to identify the song. Turn off *Auto-identify songs* to prevent this.
+
 ### Uploading an Audio File
 1. Click **"Choose File"** under *Upload Audio File* in the sidebar controls.
 2. Select any local `.mp3`, `.wav`, or `.ogg` file (a sample `test_tone.wav` is included in the repository).
@@ -101,6 +112,8 @@ No build tools, Node modules, or package managers required!
 - **HTML5 Canvas 2D Context**: High-performance raster operations and GPU-accelerated blits.
 - **Web Audio API**: `AudioContext`, `AnalyserNode`, `GainNode`, `MediaStreamAudioSourceNode`, `getFloatTimeDomainData`, and `getByteFrequencyData`.
 - **Vanilla JavaScript (ES6+)**: Zero runtime dependencies, clean class-based modular architecture.
+- **LRCLIB API**: Free, open synced-lyrics database (LRC format).
+- **ACRCloud + Cloudflare Workers**: Audio fingerprint recognition behind a small serverless proxy that keeps the API secret off the client.
 - **Modern CSS3**: CSS custom properties, glassmorphism backdrop blur, responsive layouts, and smooth transition keyframes.
 
 ---
