@@ -1,0 +1,23 @@
+name = "lav-recognize"
+main = "src/index.js"
+compatibility_date = "2025-06-01"
+
+[vars]
+# Your ACRCloud project's host, from the ACRCloud console (e.g. identify-eu-west-1.acrcloud.com)
+ACR_HOST = "identify-ap-southeast-1.acrcloud.com"
+# Comma-separated list of sites allowed to call this worker
+ALLOWED_ORIGINS = "https://tanishq-haldiya.github.io,http://localhost:8080,http://127.0.0.1:8080"
+
+# Secrets are NOT stored here. Set them with:
+#   npx wrangler secret put ACR_ACCESS_KEY
+#   npx wrangler secret put ACR_ACCESS_SECRET
+# For local `wrangler dev`, put them in worker/.dev.vars (gitignored).
+
+# Optional: Cloudflare's built-in rate limiting (stronger than the in-memory fallback).
+# Check the current Workers Rate Limiting docs for the exact syntax before enabling.
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+#   [ratelimits.simple]
+#   limit = 6
+#   period = 60

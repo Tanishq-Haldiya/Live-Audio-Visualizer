@@ -49,9 +49,63 @@ class AudioVisualizer {
         this.lastTime = 0;
         this.frameCount = 0;
         
+        // File playback position tracking (for synced lyrics)
+        this.fileStartTime = null;
+        this.fileDuration = null;
+        
         this.initializeElements();
         this.setupEventListeners();
         this.setupInactivityFade();
+        this.setupLyrics();
+    }
+    
+    setupLyrics() {
+        this.lyrics = new LyricsController();
+        this.lyrics.setPalette(this.colorSchemes[this.settings.colorScheme]);
+        this.recognizer = new SongRecognizer({
+            onStatus: (text, state) => this.lyrics.setWaiting(text, state),
+            onPause: (paused) => this.lyrics.setPaused(paused),
+            onMatch: (track) => {
+                if (!track) {
+                    this.lyrics.clear();
+                    this.lyrics.setWaiting('Listening…', 'listening');
+                    return;
+                }
+                this.lyrics.setClock(() => this.recognizer.getPosition());
+                this.lyrics.setTrack(track);
+            }
+        });
+        this.lyrics.onSeek = (seconds) => this.seekFile(seconds);
+        this.lyrics.onIdentifyRequest = () => {
+            if (!this.lyrics.autoIdentify) {
+                this.lyrics.setWaiting('Turn on auto-identify to recognize songs');
+                return;
+            }
+            this.recognizer.identifyNow();
+        };
+        this.lyrics.onAutoIdentifyChange = (on) => {
+            if (this.audioSourceType !== 'mic' && this.audioSourceType !== 'system') return;
+            if (on) {
+                this.startRecognition();
+            } else {
+                this.recognizer.detach();
+                this.lyrics.clear();
+            }
+        };
+    }
+    
+    startRecognition() {
+        this.lyrics.clear();
+        if (!this.lyrics.autoIdentify || !this.source) return;
+        this.lyrics.setWaiting('Listening…');
+        this.recognizer.attach(this.audioContext, this.source);
+    }
+    
+    getFilePosition() {
+        if (this.fileStartTime === null || !this.fileDuration || !this.audioContext) return null;
+        const latency = (this.audioContext.outputLatency || 0) + (this.audioContext.baseLatency || 0);
+        const t = this.audioContext.currentTime - this.fileStartTime - latency;
+        return ((t % this.fileDuration) + this.fileDuration) % this.fileDuration;
     }
     
     initializeElements() {
@@ -84,15 +138,16 @@ class AudioVisualizer {
         
         // Audio controls
         document.getElementById('startMic').addEventListener('click', () => {
-            this.startMicrophone();
+            if (this.audioSourceType !== 'mic') this.startMicrophone();
         });
-        
-        const startSystemAudioBtn = document.getElementById('startSystemAudio');
-        if (startSystemAudioBtn) {
-            startSystemAudioBtn.addEventListener('click', () => {
-                this.startSystemAudio();
-            });
-        }
+
+        document.getElementById('startSystemAudio').addEventListener('click', () => {
+            if (this.audioSourceType !== 'system') this.startSystemAudio();
+        });
+
+        document.getElementById('openFile').addEventListener('click', () => {
+            document.getElementById('audioFile').click();
+        });
         
         document.getElementById('stopAudio').addEventListener('click', () => {
             this.stopAudio();
@@ -103,15 +158,8 @@ class AudioVisualizer {
         });
         
         // Settings controls
-        document.getElementById('vizType').addEventListener('change', (e) => {
-            this.settings.visualizationType = e.target.value;
-            if (this.ctx) {
-                this.ctx.fillStyle = '#000000';
-                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-            }
-            if (e.target.value === 'particles') {
-                this.initializeParticles();
-            }
+        document.querySelectorAll('#modeGroup [data-mode]').forEach((btn) => {
+            btn.addEventListener('click', () => this.setVisualization(btn.dataset.mode));
         });
         
         document.getElementById('gainSlider').addEventListener('input', (e) => {
@@ -141,11 +189,33 @@ class AudioVisualizer {
         
         document.getElementById('colorScheme').addEventListener('change', (e) => {
             this.settings.colorScheme = e.target.value;
+            if (this.lyrics) this.lyrics.setPalette(this.colorSchemes[e.target.value]);
         });
-        
-        // UI controls
-        document.getElementById('toggleControls').addEventListener('click', () => {
-            this.toggleControls();
+
+        document.getElementById('showFps').addEventListener('change', (e) => {
+            document.getElementById('fpsCounter').classList.toggle('hidden', !e.target.checked);
+        });
+
+        // Settings drawer
+        document.getElementById('toggleSettings').addEventListener('click', () => this.toggleSettings());
+        document.getElementById('closeSettings').addEventListener('click', () => this.toggleSettings(false));
+        this.setupSettingsTabs();
+
+        // Keyboard shortcuts (lyrics keys live in LyricsController)
+        window.addEventListener('keydown', (e) => {
+            const tag = (e.target && e.target.tagName) || '';
+            if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.ctrlKey || e.metaKey || e.altKey) return;
+            if (document.getElementById('visualizerContainer').classList.contains('hidden')) return;
+            const modes = ['bars', 'circular', 'waveform', 'spectrogram', 'particles'];
+            if (e.key >= '1' && e.key <= '5') {
+                this.setVisualization(modes[parseInt(e.key, 10) - 1]);
+            } else if (e.key === 'f' || e.key === 'F') {
+                this.toggleFullscreen();
+            } else if (e.key === 's' || e.key === 'S') {
+                this.toggleSettings();
+            } else if (e.key === 'Escape') {
+                this.toggleSettings(false);
+            }
         });
         
         document.getElementById('fullscreen').addEventListener('click', () => {
@@ -159,21 +229,23 @@ class AudioVisualizer {
     
     setupInactivityFade() {
         const container = document.getElementById('visualizerContainer');
-        const controls = document.getElementById('controlsOverlay');
+        const drawer = document.getElementById('settingsDrawer');
         const errorDisplay = document.getElementById('errorDisplay');
+        const interactive = ['dock', 'settingsDrawer', 'nowPlaying'].map((id) => document.getElementById(id)).filter(Boolean);
         let idleTimeout = null;
         let isHoveringControls = false;
-        
-        if (!container || !controls) return;
-        
-        controls.addEventListener('mouseenter', () => {
-            isHoveringControls = true;
-            wakeUp();
-        });
-        
-        controls.addEventListener('mouseleave', () => {
-            isHoveringControls = false;
-            scheduleIdle();
+
+        if (!container) return;
+
+        interactive.forEach((el) => {
+            el.addEventListener('mouseenter', () => {
+                isHoveringControls = true;
+                wakeUp();
+            });
+            el.addEventListener('mouseleave', () => {
+                isHoveringControls = false;
+                scheduleIdle();
+            });
         });
         
         const scheduleIdle = () => {
@@ -183,8 +255,11 @@ class AudioVisualizer {
             if (this.isPlaying && !isHoveringControls) {
                 idleTimeout = setTimeout(() => {
                     const hasError = errorDisplay && !errorDisplay.classList.contains('hidden');
-                    const hasFocusedInput = controls.contains(document.activeElement) && document.activeElement.tagName !== 'BODY';
-                    if (!isHoveringControls && !hasError && !hasFocusedInput && this.isPlaying) {
+                    const drawerOpen = drawer && drawer.classList.contains('open');
+                    const active = document.activeElement;
+                    const hasFocusedInput = active && interactive.some((el) => el.contains(active)) &&
+                        ['INPUT', 'SELECT'].includes(active.tagName);
+                    if (!isHoveringControls && !hasError && !hasFocusedInput && !drawerOpen && this.isPlaying) {
                         container.classList.add('ui-idle');
                     }
                 }, 2500);
@@ -209,8 +284,12 @@ class AudioVisualizer {
         const sysBtn = document.getElementById('startSystemAudio');
         const stopBtn = document.getElementById('stopAudio');
         
-        if (micBtn) micBtn.disabled = (activeSource === 'mic');
-        if (sysBtn) sysBtn.disabled = (activeSource === 'system');
+        const fileBtn = document.getElementById('openFile');
+        [[micBtn, 'mic'], [sysBtn, 'system'], [fileBtn, 'file']].forEach(([btn, type]) => {
+            if (!btn) return;
+            btn.classList.toggle('is-active', activeSource === type);
+            btn.setAttribute('aria-pressed', String(activeSource === type));
+        });
         if (stopBtn) stopBtn.disabled = (activeSource === 'none');
     }
     
@@ -259,6 +338,8 @@ class AudioVisualizer {
             this.setupAudioProcessing(stream);
             this.updateStatus('Recording (Microphone)', 'success');
             this.updateAudioButtons('mic');
+            this.lyrics.setSource('mic');
+            this.startRecognition();
             if (this.resetUiIdle) {
                 this.resetUiIdle();
             }
@@ -334,6 +415,8 @@ class AudioVisualizer {
             this.setupAudioProcessing(stream);
             this.updateStatus('Live PC Audio', 'success');
             this.updateAudioButtons('system');
+            this.lyrics.setSource('system');
+            this.startRecognition();
             if (this.resetUiIdle) {
                 this.resetUiIdle();
             }
@@ -360,6 +443,7 @@ class AudioVisualizer {
                 await this.audioContext.resume();
             }
             
+            const tagsPromise = AudioTags.read(file);
             const arrayBuffer = await file.arrayBuffer();
             const audioBuffer = await this.audioContext.decodeAudioData(arrayBuffer);
             
@@ -367,6 +451,19 @@ class AudioVisualizer {
             this.playAudioBuffer(audioBuffer);
             this.updateStatus('Playing File', 'success');
             this.updateAudioButtons('file');
+            
+            // Lyrics: song info comes from the file's tags (or its name); position is exact
+            this.lyrics.clear();
+            this.lyrics.setSource('file');
+            const tags = await tagsPromise;
+            if (this.audioSourceType === 'file' && this.source && this.source.buffer === audioBuffer) {
+                if (tags && tags.title) {
+                    this.lyrics.setClock(() => this.getFilePosition());
+                    this.lyrics.setTrack({ title: tags.title, artist: tags.artist || '', album: tags.album || '', duration: audioBuffer.duration });
+                } else {
+                    this.lyrics.setWaiting('No song info in this file — lyrics unavailable', 'missing');
+                }
+            }
             if (this.resetUiIdle) {
                 this.resetUiIdle();
             }
@@ -386,7 +483,15 @@ class AudioVisualizer {
         this.isPlaying = true;
     }
     
-    playAudioBuffer(audioBuffer) {
+    // Jump to a position (seconds) in the uploaded file, e.g. when a lyric line is clicked
+    seekFile(seconds) {
+        if (this.audioSourceType !== 'file' || !this.source || !this.source.buffer) return;
+        const buffer = this.source.buffer;
+        const t = Math.max(0, Math.min(buffer.duration - 0.05, seconds));
+        this.playAudioBuffer(buffer, t);
+    }
+
+    playAudioBuffer(audioBuffer, offset = 0) {
         if (this.source) {
             try { this.source.stop(); } catch (e) {}
             this.source.disconnect();
@@ -403,7 +508,9 @@ class AudioVisualizer {
         // Route to speakers so the user can hear the audio file
         this.source.connect(this.audioContext.destination);
         
-        this.source.start(0);
+        this.source.start(0, offset);
+        this.fileStartTime = this.audioContext.currentTime - offset;
+        this.fileDuration = audioBuffer.duration;
         this.isPlaying = true;
     }
     
@@ -446,6 +553,14 @@ class AudioVisualizer {
         if (audioFileInput) {
             audioFileInput.value = '';
         }
+        
+        if (this.recognizer) this.recognizer.detach();
+        if (this.lyrics) {
+            this.lyrics.clear();
+            this.lyrics.setSource('none');
+        }
+        this.fileStartTime = null;
+        this.fileDuration = null;
         
         this.isPlaying = false;
         this.audioSourceType = 'none';
@@ -495,6 +610,10 @@ class AudioVisualizer {
                         this.drawParticles();
                         break;
                 }
+            }
+            
+            if (this.lyrics) {
+                this.lyrics.update();
             }
             
             this.animationId = requestAnimationFrame(animate);
@@ -857,15 +976,59 @@ class AudioVisualizer {
         document.getElementById('errorDisplay').classList.remove('hidden');
     }
     
-    toggleControls() {
-        const overlay = document.getElementById('controlsOverlay');
-        const button = document.getElementById('toggleControls');
-        
-        overlay.classList.toggle('collapsed');
-        button.textContent = overlay.classList.contains('collapsed') ? 'Show Controls' : 'Hide Controls';
+    setVisualization(type) {
+        this.settings.visualizationType = type;
+        document.querySelectorAll('#modeGroup [data-mode]').forEach((btn) => {
+            btn.setAttribute('aria-pressed', String(btn.dataset.mode === type));
+        });
+        if (this.ctx) {
+            this.ctx.fillStyle = '#000000';
+            this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+        }
+        if (type === 'particles') {
+            this.initializeParticles();
+        }
+    }
+
+    toggleSettings(open) {
+        const drawer = document.getElementById('settingsDrawer');
+        const button = document.getElementById('toggleSettings');
+        const isOpen = typeof open === 'boolean' ? open : !drawer.classList.contains('open');
+        if (isOpen === drawer.classList.contains('open')) return;
+        drawer.classList.toggle('open', isOpen);
+        drawer.setAttribute('aria-hidden', String(!isOpen));
+        drawer.inert = !isOpen;
+        button.setAttribute('aria-expanded', String(isOpen));
+        if (isOpen) {
+            const tab = drawer.querySelector('[role="tab"][aria-selected="true"]');
+            if (tab) tab.focus();
+        } else if (drawer.contains(document.activeElement)) {
+            button.focus();
+        }
         if (this.resetUiIdle) {
             this.resetUiIdle();
         }
+    }
+
+    setupSettingsTabs() {
+        const tabs = [...document.querySelectorAll('#settingsDrawer [role="tab"]')];
+        const select = (tab) => {
+            tabs.forEach((t) => {
+                const selected = t === tab;
+                t.setAttribute('aria-selected', String(selected));
+                t.tabIndex = selected ? 0 : -1;
+                document.getElementById(t.getAttribute('aria-controls')).hidden = !selected;
+            });
+        };
+        tabs.forEach((tab, i) => {
+            tab.addEventListener('click', () => select(tab));
+            tab.addEventListener('keydown', (e) => {
+                if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+                const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+                select(next);
+                next.focus();
+            });
+        });
     }
     
     toggleFullscreen() {
@@ -881,5 +1044,6 @@ class AudioVisualizer {
 
 // Initialize the visualizer when the page loads
 window.addEventListener('DOMContentLoaded', () => {
-    new AudioVisualizer();
+    // Exposed for debugging from the browser console
+    window.visualizer = new AudioVisualizer();
 });

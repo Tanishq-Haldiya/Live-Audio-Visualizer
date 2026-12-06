@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Live Audio Visualizer</title>
-    <link rel="stylesheet" href="style.css?v=4">
+    <link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
     <!-- Welcome Screen -->
@@ -19,6 +19,7 @@
                     <li>Choose from 5 different visualization modes</li>
                     <li>Customize colors, sensitivity, and other settings</li>
                     <li>Upload audio files as an alternative source</li>
+                    <li>See timed lyrics for the song that's playing</li>
                 </ul>
             </div>
             <div class="welcome-actions">
@@ -33,98 +34,198 @@
         <!-- Canvas for visualizations -->
         <canvas id="visualizerCanvas"></canvas>
         
-        <!-- Controls Overlay -->
-        <div id="controlsOverlay" class="controls-overlay">
-            <div class="controls-header">
-                <h2>Audio Visualizer</h2>
-                <button id="toggleControls" class="btn btn--secondary btn--sm">Hide Controls</button>
+        <!-- Now Playing -->
+        <section id="nowPlaying" class="now-playing hidden" aria-label="Now playing">
+            <div class="np-art" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
             </div>
-            
-            <div class="controls-content">
-                <!-- Audio Controls -->
-                <div class="control-section">
-                    <h3>Audio Source</h3>
-                    <div class="control-group audio-source-buttons">
-                        <button id="startMic" class="btn btn--primary">Start Microphone</button>
-                        <button id="startSystemAudio" class="btn btn--secondary">Capture PC Audio</button>
-                        <button id="stopAudio" class="btn btn--outline" disabled>Stop Audio</button>
-                    </div>
-                    <div class="control-group">
-                        <label for="audioFile" class="form-label">Upload Audio File</label>
-                        <input type="file" id="audioFile" accept="audio/*" class="form-control">
-                    </div>
+            <div class="np-body">
+                <div id="npChip" class="np-chip"><span class="np-dot"></span><span id="npState"></span></div>
+                <div id="npTitle" class="np-title"></div>
+                <div id="npArtist" class="np-artist"></div>
+                <div id="npNote" class="np-note"></div>
+                <div id="npProgress" class="np-progress hidden">
+                    <span id="npElapsed">0:00</span>
+                    <div class="np-bar"><div id="npBarFill" class="np-bar-fill"></div></div>
+                    <span id="npDuration">0:00</span>
                 </div>
-
-                <!-- Visualization Type -->
-                <div class="control-section">
-                    <h3>Visualization</h3>
-                    <div class="control-group">
-                        <label for="vizType" class="form-label">Visualization Type</label>
-                        <select id="vizType" class="form-control">
-                            <option value="bars">Frequency Bars</option>
-                            <option value="circular">Circular Spectrum</option>
-                            <option value="waveform">Waveform</option>
-                            <option value="spectrogram">Spectrogram</option>
-                            <option value="particles">Particles</option>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Settings -->
-                <div class="control-section">
-                    <h3>Settings</h3>
-                    <div class="control-group">
-                        <label for="gainSlider" class="form-label">Sensitivity: <span id="gainValue">1.0</span></label>
-                        <input type="range" id="gainSlider" class="form-control" min="0.1" max="10.0" step="0.1" value="1.0">
-                    </div>
-                    <div class="control-group">
-                        <label for="fftSize" class="form-label">FFT Size</label>
-                        <select id="fftSize" class="form-control">
-                            <option value="128">128</option>
-                            <option value="256">256</option>
-                            <option value="512">512</option>
-                            <option value="1024" selected>1024</option>
-                            <option value="2048">2048</option>
-                        </select>
-                    </div>
-                    <div class="control-group">
-                        <label for="smoothing" class="form-label">Smoothing: <span id="smoothingValue">0.8</span></label>
-                        <input type="range" id="smoothing" class="form-control" min="0.0" max="0.9" step="0.1" value="0.8">
-                    </div>
-                </div>
-
-                <!-- Colors -->
-                <div class="control-section">
-                    <h3>Colors</h3>
-                    <div class="control-group">
-                        <label for="colorScheme" class="form-label">Color Scheme</label>
-                        <select id="colorScheme" class="form-control">
-                            <option value="rainbow" selected>Rainbow</option>
-                            <option value="gradient">Rainbow Gradient</option>
-                            <option value="sunset">Sunset Gradient</option>
-                            <option value="neon">Neon / Cyberpunk</option>
-                            <option value="ocean">Ocean</option>
-                            <option value="fire">Fire</option>
-                            <option value="purple">Purple</option>
-                        </select>
-                    </div>
-                </div>
-
-                <!-- Additional Controls -->
-                <div class="control-section">
-                    <h3>Display</h3>
-                    <div class="control-group">
-                        <button id="fullscreen" class="btn btn--secondary">Toggle Fullscreen</button>
-                    </div>
+                <div class="np-actions">
+                    <button id="npVersion" class="np-action hidden" title="Switch to another timed version of these lyrics (V)"></button>
+                    <button id="identifyNow" class="np-action hidden" title="Identify the song again">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+                        Re-identify
+                    </button>
                 </div>
             </div>
+        </section>
+
+        <!-- Lyrics Overlay -->
+        <div id="lyricsOverlay" class="lyrics-overlay hidden">
+            <div id="lyricsScroller" class="lyrics-scroller" tabindex="0" aria-label="Lyrics (scroll to browse)">
+                <div id="lyricsList" class="lyrics-list"></div>
+            </div>
+            <button id="lyricsResync" class="lyrics-resync hidden">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+                Back to current line
+            </button>
         </div>
 
-        <!-- Status Display -->
-        <div id="statusDisplay" class="status-display">
-            <div id="audioStatus" class="status status--info">Ready</div>
-            <div id="fpsCounter" class="fps-counter">FPS: 0</div>
-        </div>
+        <!-- Dock -->
+        <nav id="dock" class="dock" aria-label="Player controls">
+            <div class="dock-group" role="group" aria-label="Audio source">
+                <button id="startSystemAudio" class="dock-btn" title="Capture PC audio" aria-label="Capture PC audio">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+                </button>
+                <button id="startMic" class="dock-btn" title="Use microphone" aria-label="Use microphone">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+                </button>
+                <button id="openFile" class="dock-btn" title="Open an audio file" aria-label="Open an audio file">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="10" cy="16" r="2"/><path d="M12 16v-5l3 1"/></svg>
+                </button>
+                <input type="file" id="audioFile" accept="audio/*" class="visually-hidden" tabindex="-1" aria-hidden="true">
+                <button id="stopAudio" class="dock-btn" title="Stop audio" aria-label="Stop audio" disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+                </button>
+            </div>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <div id="modeGroup" class="dock-group" role="group" aria-label="Visualization">
+                <button class="dock-btn" data-mode="bars" title="Frequency bars (1)" aria-label="Frequency bars" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4"/></svg>
+                </button>
+                <button class="dock-btn" data-mode="circular" title="Circular spectrum (2)" aria-label="Circular spectrum" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg>
+                </button>
+                <button class="dock-btn" data-mode="waveform" title="Waveform (3)" aria-label="Waveform" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c2 0 2-6 4-6s2 12 4 12 2-12 4-12 2 12 4 12 2-6 4-6"/></svg>
+                </button>
+                <button class="dock-btn" data-mode="spectrogram" title="Spectrogram (4)" aria-label="Spectrogram" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/></svg>
+                </button>
+                <button class="dock-btn" data-mode="particles" title="Particles (5)" aria-label="Particles" aria-pressed="false">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="7" r="1.5"/><circle cx="17" cy="5" r="1"/><circle cx="12" cy="12" r="2"/><circle cx="5" cy="17" r="1"/><circle cx="18" cy="16" r="1.5"/></svg>
+                </button>
+            </div>
+            <span class="dock-sep" aria-hidden="true"></span>
+            <div class="dock-group" role="group" aria-label="View">
+                <button id="dockLyrics" class="dock-btn" title="Lyrics (L)" aria-label="Show lyrics" aria-pressed="true">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h9M4 18h6"/><circle cx="17" cy="18" r="2"/><path d="M19 18v-7l2 1"/></svg>
+                </button>
+                <button id="fullscreen" class="dock-btn" title="Fullscreen (F)" aria-label="Toggle fullscreen">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+                </button>
+                <button id="toggleSettings" class="dock-btn" title="Settings (S)" aria-label="Settings" aria-expanded="false" aria-controls="settingsDrawer">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></svg>
+                </button>
+            </div>
+        </nav>
+
+        <!-- Settings Drawer -->
+        <aside id="settingsDrawer" class="drawer" aria-label="Settings" aria-hidden="true" inert>
+            <header class="drawer-header">
+                <h2>Settings</h2>
+                <button id="closeSettings" class="icon-btn" aria-label="Close settings" title="Close (Esc)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+                </button>
+            </header>
+            <div class="drawer-tabs" role="tablist" aria-label="Settings sections">
+                <button role="tab" id="tab-visuals" class="drawer-tab" aria-controls="panel-visuals" aria-selected="true">Visuals</button>
+                <button role="tab" id="tab-audio" class="drawer-tab" aria-controls="panel-audio" aria-selected="false" tabindex="-1">Audio</button>
+                <button role="tab" id="tab-lyrics" class="drawer-tab" aria-controls="panel-lyrics" aria-selected="false" tabindex="-1">Lyrics</button>
+            </div>
+
+            <section id="panel-visuals" class="drawer-panel" role="tabpanel" aria-labelledby="tab-visuals">
+                <div class="setting">
+                    <label for="colorScheme" class="setting-label">Color scheme</label>
+                    <select id="colorScheme" class="form-control">
+                        <option value="rainbow" selected>Rainbow</option>
+                        <option value="gradient">Rainbow Gradient</option>
+                        <option value="sunset">Sunset Gradient</option>
+                        <option value="neon">Neon / Cyberpunk</option>
+                        <option value="ocean">Ocean</option>
+                        <option value="fire">Fire</option>
+                        <option value="purple">Purple</option>
+                    </select>
+                </div>
+                <label class="toggle-row">
+                    <span>Show FPS counter</span>
+                    <input type="checkbox" id="showFps" class="switch">
+                </label>
+                <div class="shortcuts">
+                    <h3>Keyboard shortcuts</h3>
+                    <dl>
+                        <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Visualization mode</dd>
+                        <dt><kbd>L</kbd></dt><dd>Show / hide lyrics</dd>
+                        <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Lyrics earlier / later</dd>
+                        <dt><kbd>V</kbd></dt><dd>Next lyrics version</dd>
+                        <dt><kbd>F</kbd></dt><dd>Fullscreen</dd>
+                        <dt><kbd>S</kbd></dt><dd>Settings</dd>
+                    </dl>
+                </div>
+            </section>
+
+            <section id="panel-audio" class="drawer-panel" role="tabpanel" aria-labelledby="tab-audio" hidden>
+                <div class="setting">
+                    <label for="gainSlider" class="setting-label">Sensitivity <span id="gainValue" class="setting-value">1.0</span></label>
+                    <input type="range" id="gainSlider" class="range" min="0.1" max="10.0" step="0.1" value="1.0">
+                </div>
+                <div class="setting">
+                    <label for="fftSize" class="setting-label">FFT size</label>
+                    <select id="fftSize" class="form-control">
+                        <option value="128">128</option>
+                        <option value="256">256</option>
+                        <option value="512">512</option>
+                        <option value="1024" selected>1024</option>
+                        <option value="2048">2048</option>
+                    </select>
+                </div>
+                <div class="setting">
+                    <label for="smoothing" class="setting-label">Smoothing <span id="smoothingValue" class="setting-value">0.8</span></label>
+                    <input type="range" id="smoothing" class="range" min="0.0" max="0.9" step="0.1" value="0.8">
+                </div>
+                <p class="setting-note">Status: <span id="audioStatus">Ready</span></p>
+            </section>
+
+            <section id="panel-lyrics" class="drawer-panel" role="tabpanel" aria-labelledby="tab-lyrics" hidden>
+                <label class="toggle-row">
+                    <span>Show lyrics</span>
+                    <input type="checkbox" id="lyricsEnabled" class="switch" checked>
+                </label>
+                <label class="toggle-row">
+                    <span>Auto-identify songs<small>PC audio &amp; microphone</small></span>
+                    <input type="checkbox" id="autoIdentify" class="switch" checked>
+                </label>
+                <p class="setting-note">To identify songs, short audio clips (about 10 s) are sent to ACRCloud. Uploaded files use their own tags instead, so no audio leaves your device.</p>
+
+                <h3 class="setting-heading">Appearance</h3>
+                <div class="setting">
+                    <label for="lyricsSize" class="setting-label">Text size <span id="lyricsSizeValue" class="setting-value">100%</span></label>
+                    <input type="range" id="lyricsSize" class="range" min="0.7" max="1.6" step="0.05" value="1">
+                </div>
+                <label class="toggle-row">
+                    <span>Readability backdrop</span>
+                    <input type="checkbox" id="lyricsBackdrop" class="switch">
+                </label>
+                <label class="toggle-row">
+                    <span>Palette-coloured highlight</span>
+                    <input type="checkbox" id="lyricsHighlight" class="switch">
+                </label>
+                <label class="toggle-row">
+                    <span>Focus mode<small>Dim the visualizer while lyrics show</small></span>
+                    <input type="checkbox" id="lyricsFocus" class="switch">
+                </label>
+
+                <h3 class="setting-heading">Timing</h3>
+                <div class="offset-row">
+                    <button id="lyricsEarlier" class="pill-btn" title="Show lyrics earlier ([)">&minus;0.25 s</button>
+                    <span id="lyricsOffsetValue" class="offset-value">0.00 s</span>
+                    <button id="lyricsLater" class="pill-btn" title="Show lyrics later (])">+0.25 s</button>
+                </div>
+                <p class="setting-note">Saved separately for files, PC audio and microphone. Lyrics by <a href="https://lrclib.net" target="_blank" rel="noopener">LRCLIB</a>.</p>
+            </section>
+        </aside>
+
+        <!-- FPS -->
+        <div id="fpsCounter" class="fps-counter hidden">FPS: 0</div>
 
         <!-- Error Messages -->
         <div id="errorDisplay" class="error-display hidden">
@@ -136,6 +237,10 @@
         </div>
     </div>
 
-    <script src="app.js?v=14"></script>
+    <script src="config.js?v=2"></script>
+    <script src="tags.js?v=1"></script>
+    <script src="lyrics.js?v=4"></script>
+    <script src="recognizer.js?v=2"></script>
+    <script src="app.js?v=18"></script>
 </body>
 </html>
