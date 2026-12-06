@@ -40,7 +40,7 @@ const LrcParser = {
 
 const LyricsService = (() => {
     const API = 'https://lrclib.net/api';
-    const CACHE_KEY = 'lav.lyricsCache.v1';
+    const CACHE_KEY = 'lav.lyricsCache.v2';
     const CACHE_MAX = 40;
 
     const norm = (s) => (s || '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
@@ -127,9 +127,11 @@ const LyricsService = (() => {
 
         let best = null;
         let bestScore = -Infinity;
+        const seen = new Map(); // id -> { rec, score }, for alternative synced versions
         const consider = (rec) => {
             if (!rec) return;
             const s = score(rec, track);
+            if (!seen.has(rec.id)) seen.set(rec.id, { rec, score: s });
             if (s > bestScore) { best = rec; bestScore = s; }
         };
         const done = () => best && best.syncedLyrics && bestScore >= 100;
@@ -150,14 +152,26 @@ const LyricsService = (() => {
         }
         queries.push({ q: `${pa} ${ct || track.title}`.trim() });
 
-        for (const q of queries) {
-            if (done()) break;
+        // Always run the first search so alternative versions are known; later ones only if still needed
+        for (const [i, q] of queries.entries()) {
+            if (i > 0 && done()) break;
             const results = await getJson(`${API}/search?${new URLSearchParams(q)}`, signal);
             (results || []).slice(0, 20).forEach(consider);
         }
 
         // Reject weak matches (wrong song) rather than showing wrong lyrics
         const result = bestScore >= 40 ? toResult(best) : { kind: 'none' };
+        if (result.kind === 'synced') {
+            // Other plausible synced versions (different edits/timings), best first, distinct lyrics text
+            const texts = new Set([best.syncedLyrics]);
+            const alts = [...seen.values()]
+                .filter((x) => x.rec.syncedLyrics && x.score >= 100 && x.rec !== best)
+                .sort((a, b) => b.score - a.score)
+                .filter((x) => !texts.has(x.rec.syncedLyrics) && texts.add(x.rec.syncedLyrics))
+                .slice(0, 3)
+                .map((x) => toResult(x.rec));
+            result.versions = [toResult(best), ...alts];
+        }
         cache[key] = { t: Date.now(), r: result };
         saveCache(cache);
         return result;
@@ -166,6 +180,7 @@ const LyricsService = (() => {
     return { find, cleanTitle, primaryArtist };
 })();
 
+// Owns the lyrics overlay, the now-playing card, and the Lyrics settings tab.
 class LyricsController {
     constructor() {
         this.settingsKey = 'lav.lyricsSettings.v1';
@@ -173,37 +188,68 @@ class LyricsController {
         this.enabled = saved.enabled !== false;
         this.autoIdentify = saved.autoIdentify !== false;
         this.offsets = Object.assign({ file: 0, system: 0, mic: 0 }, saved.offsets || {});
+        this.style = Object.assign({
+            size: 1,            // font scale
+            backdrop: false,
+            highlight: 'white', // 'white' | 'palette'
+            focus: false        // dim the visualizer while lyrics show
+        }, saved.style || {});
 
         this.sourceType = 'none';
         this.track = null;
         this.lines = [];
+        this.versions = [];
+        this.versionIndex = 0;
         this.kind = 'idle';
         this.clock = null;
         this.currentIndex = -2;
         this.abort = null;
         this.statusText = '';
+        this.state = 'idle';
         this.paused = false;
+        this.lastProgressText = '';
         this.onIdentifyRequest = null;
         this.onAutoIdentifyChange = null;
+        this.onSeek = null;             // (seconds) => void; set for seekable sources (files)
+        this.lineEls = [];
+        this.currentEl = null;
+        this.followPausedUntil = 0;     // while the user scrolls, auto-follow pauses until this time
 
+        const $ = (id) => document.getElementById(id);
         this.el = {
-            overlay: document.getElementById('lyricsOverlay'),
-            track: document.getElementById('lyricsTrack'),
-            status: document.getElementById('lyricsStatus'),
-            prev: document.getElementById('lyricsPrev'),
-            current: document.getElementById('lyricsCurrent'),
-            next: document.getElementById('lyricsNext'),
-            enabled: document.getElementById('lyricsEnabled'),
-            autoIdentify: document.getElementById('autoIdentify'),
-            offsetValue: document.getElementById('lyricsOffsetValue'),
-            earlier: document.getElementById('lyricsEarlier'),
-            later: document.getElementById('lyricsLater'),
-            identifyNow: document.getElementById('identifyNow'),
-            panelStatus: document.getElementById('lyricsPanelStatus')
+            container: $('visualizerContainer'),
+            overlay: $('lyricsOverlay'),
+            scroller: $('lyricsScroller'),
+            list: $('lyricsList'),
+            resync: $('lyricsResync'),
+            enabled: $('lyricsEnabled'),
+            dockToggle: $('dockLyrics'),
+            autoIdentify: $('autoIdentify'),
+            offsetValue: $('lyricsOffsetValue'),
+            earlier: $('lyricsEarlier'),
+            later: $('lyricsLater'),
+            size: $('lyricsSize'),
+            sizeValue: $('lyricsSizeValue'),
+            backdrop: $('lyricsBackdrop'),
+            highlight: $('lyricsHighlight'),
+            focus: $('lyricsFocus'),
+            np: $('nowPlaying'),
+            npState: $('npState'),
+            npChip: $('npChip'),
+            npTitle: $('npTitle'),
+            npArtist: $('npArtist'),
+            npNote: $('npNote'),
+            npProgress: $('npProgress'),
+            npElapsed: $('npElapsed'),
+            npDuration: $('npDuration'),
+            npFill: $('npBarFill'),
+            npVersion: $('npVersion'),
+            identifyNow: $('identifyNow')
         };
 
         this.bindControls();
-        this.render(true);
+        this.applyStyle();
+        this.render();
     }
 
     loadSettings() {
@@ -213,17 +259,15 @@ class LyricsController {
     saveSettings() {
         try {
             localStorage.setItem(this.settingsKey, JSON.stringify({
-                enabled: this.enabled, autoIdentify: this.autoIdentify, offsets: this.offsets
+                enabled: this.enabled, autoIdentify: this.autoIdentify, offsets: this.offsets, style: this.style
             }));
         } catch (e) { /* ignore */ }
     }
 
     bindControls() {
         const e = this.el;
-        if (e.enabled) {
-            e.enabled.checked = this.enabled;
-            e.enabled.addEventListener('change', () => this.setEnabled(e.enabled.checked));
-        }
+        if (e.enabled) e.enabled.addEventListener('change', () => this.setEnabled(e.enabled.checked));
+        if (e.dockToggle) e.dockToggle.addEventListener('click', () => this.setEnabled(!this.enabled));
         if (e.autoIdentify) {
             e.autoIdentify.checked = this.autoIdentify;
             e.autoIdentify.addEventListener('change', () => {
@@ -234,26 +278,101 @@ class LyricsController {
         }
         if (e.earlier) e.earlier.addEventListener('click', () => this.nudge(-0.25));
         if (e.later) e.later.addEventListener('click', () => this.nudge(0.25));
-        if (e.identifyNow) {
-            e.identifyNow.addEventListener('click', () => {
-                if (this.onIdentifyRequest) this.onIdentifyRequest();
+        if (e.identifyNow) e.identifyNow.addEventListener('click', () => this.onIdentifyRequest && this.onIdentifyRequest());
+        if (e.npVersion) e.npVersion.addEventListener('click', () => this.cycleVersion());
+
+        // Style controls
+        if (e.size) {
+            e.size.value = this.style.size;
+            e.size.addEventListener('input', () => this.setStyle({ size: parseFloat(e.size.value) }));
+        }
+        if (e.backdrop) e.backdrop.addEventListener('change', () => this.setStyle({ backdrop: e.backdrop.checked }));
+        if (e.highlight) e.highlight.addEventListener('change', () => this.setStyle({ highlight: e.highlight.checked ? 'palette' : 'white' }));
+        if (e.focus) e.focus.addEventListener('change', () => this.setStyle({ focus: e.focus.checked }));
+
+        // Scrollable lyrics: user scrolling pauses auto-follow for a few seconds
+        if (e.scroller) {
+            const pauseFollow = () => {
+                this.followPausedUntil = performance.now() + 4000;
+                if (e.resync) e.resync.classList.remove('hidden');
+            };
+            e.scroller.addEventListener('wheel', pauseFollow, { passive: true });
+            e.scroller.addEventListener('touchmove', pauseFollow, { passive: true });
+            e.scroller.addEventListener('keydown', (ev) => {
+                if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(ev.key)) pauseFollow();
+            });
+            e.list.addEventListener('click', (ev) => {
+                const lineEl = ev.target.closest('.lyric');
+                if (!lineEl || !this.onSeek || this.sourceType !== 'file') return;
+                const line = this.lines[parseInt(lineEl.dataset.i, 10)];
+                if (!line) return;
+                this.onSeek(line.time + (this.offsets[this.sourceType] || 0) + 0.02);
+                this.resumeFollow();
+            });
+            window.addEventListener('resize', () => {
+                this.updatePadding();
+                this.scrollToIndex(this.currentIndex, false);
             });
         }
+        if (e.resync) e.resync.addEventListener('click', () => this.resumeFollow());
 
         window.addEventListener('keydown', (ev) => {
             const tag = (ev.target && ev.target.tagName) || '';
-            if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+            if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || ev.ctrlKey || ev.metaKey || ev.altKey) return;
             if (ev.key === '[') this.nudge(-0.25);
             else if (ev.key === ']') this.nudge(0.25);
             else if (ev.key === 'l' || ev.key === 'L') this.setEnabled(!this.enabled);
+            else if (ev.key === 'v' || ev.key === 'V') this.cycleVersion();
         });
     }
 
     setEnabled(on) {
         this.enabled = on;
-        if (this.el.enabled) this.el.enabled.checked = on;
         this.saveSettings();
-        this.render(true);
+        this.render();
+    }
+
+    setStyle(patch) {
+        Object.assign(this.style, patch);
+        this.saveSettings();
+        this.applyStyle();
+    }
+
+    applyStyle() {
+        const e = this.el;
+        const st = this.style;
+        if (e.overlay) {
+            e.overlay.style.setProperty('--lyrics-scale', st.size);
+            e.overlay.classList.toggle('lyrics-overlay--backdrop', st.backdrop);
+            e.overlay.classList.toggle('lyrics-overlay--palette', st.highlight === 'palette');
+        }
+        if (e.size) e.size.value = st.size;
+        if (e.sizeValue) e.sizeValue.textContent = `${Math.round(st.size * 100)}%`;
+        // Text size changes line heights: re-centre the current line
+        requestAnimationFrame(() => {
+            this.updatePadding();
+            this.scrollToIndex(this.currentIndex, false);
+        });
+        if (e.backdrop) e.backdrop.checked = st.backdrop;
+        if (e.highlight) e.highlight.checked = st.highlight === 'palette';
+        if (e.focus) e.focus.checked = st.focus;
+        this.renderFocus();
+    }
+
+    // Highlight colours follow the visualizer palette: pick its two brightest colours
+    setPalette(colors) {
+        if (!this.el.overlay || !colors || !colors.length) return;
+        const lum = (hex) => {
+            const n = parseInt(hex.slice(1), 16);
+            return 0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+        };
+        const sorted = [...colors].sort((a, b) => lum(b) - lum(a));
+        this.el.overlay.style.setProperty('--hl-a', sorted[0]);
+        this.el.overlay.style.setProperty('--hl-b', sorted[Math.min(1, sorted.length - 1)]);
+        if (this.el.np) {
+            this.el.np.style.setProperty('--np-a', sorted[0]);
+            this.el.np.style.setProperty('--np-b', sorted[Math.min(2, sorted.length - 1)]);
+        }
     }
 
     // Positive delta = lyrics appear later
@@ -274,24 +393,28 @@ class LyricsController {
 
     setSource(type) {
         this.sourceType = type;
-        if (this.el.identifyNow) {
-            this.el.identifyNow.disabled = !(type === 'mic' || type === 'system');
-        }
+        if (this.el.overlay) this.el.overlay.classList.toggle('lyrics-overlay--seekable', type === 'file');
         this.renderOffset();
+        this.render();
     }
 
-    setStatus(text) {
+    // state: idle | listening | identifying | paused | missing | error | found
+    setStatus(text, state) {
         this.statusText = text || '';
-        if (this.el.status) this.el.status.textContent = this.statusText;
-        if (this.el.panelStatus) this.el.panelStatus.textContent = this.statusText || '—';
+        if (state) this.state = state;
+        this.renderCard();
     }
 
-    // Shows a status line (e.g. "Listening…") before any track is known
-    setWaiting(text) {
-        if (this.track) return;
+    // Shows a status before any track is known (e.g. "Listening…")
+    setWaiting(text, state = 'listening') {
+        if (this.track) {
+            // Keep showing the current song; only surface problems
+            if (state === 'error') this.setStatus(text, this.state);
+            return;
+        }
         this.kind = text ? 'waiting' : 'idle';
-        this.setStatus(text);
-        this.render(true);
+        this.setStatus(text, text ? state : 'idle');
+        this.render();
     }
 
     setClock(fn) {
@@ -302,6 +425,7 @@ class LyricsController {
     setPaused(p) {
         this.paused = p;
         if (this.el.overlay) this.el.overlay.classList.toggle('lyrics-overlay--paused', p);
+        this.renderCard();
     }
 
     isSameTrack(t) {
@@ -319,17 +443,22 @@ class LyricsController {
 
         this.track = track;
         this.lines = [];
+        this.versions = [];
+        this.versionIndex = 0;
         this.kind = 'loading';
         this.currentIndex = -2;
+        this.state = 'found';
         this.setStatus('Finding lyrics…');
-        this.render(true);
+        this.render();
 
         try {
             const result = await LyricsService.find(track, signal);
             if (signal.aborted) return;
             this.kind = result.kind;
             if (result.kind === 'synced') {
-                this.lines = LrcParser.parse(result.lrc);
+                this.versions = result.versions && result.versions.length ? result.versions : [result];
+                this.lines = LrcParser.parse(this.versions[0].lrc);
+                this.buildList();
                 this.setStatus('');
             } else if (result.kind === 'instrumental') {
                 this.setStatus('Instrumental');
@@ -345,7 +474,66 @@ class LyricsController {
             this.setStatus('Could not reach lyrics service');
         }
         this.currentIndex = -2;
-        this.render(true);
+        this.render();
+    }
+
+    // Switch to the next alternative synced version (different edit / timing)
+    cycleVersion() {
+        if (this.versions.length < 2) return;
+        this.versionIndex = (this.versionIndex + 1) % this.versions.length;
+        this.lines = LrcParser.parse(this.versions[this.versionIndex].lrc);
+        this.buildList();
+        this.renderCard();
+    }
+
+    // Renders every lyric line into the scrollable list
+    buildList() {
+        const list = this.el.list;
+        if (!list) return;
+        list.textContent = '';
+        this.lineEls = this.lines.map((line, i) => {
+            const div = document.createElement('div');
+            div.className = line.text ? 'lyric' : 'lyric lyric--gap';
+            div.textContent = line.text || '♪';
+            div.dataset.i = String(i);
+            list.appendChild(div);
+            return div;
+        });
+        this.currentEl = null;
+        this.currentIndex = -2;
+        this.followPausedUntil = 0;
+        if (this.el.resync) this.el.resync.classList.add('hidden');
+        requestAnimationFrame(() => {
+            this.updatePadding();
+            this.scrollToIndex(0, false);
+        });
+    }
+
+    // Lets the first and last lines scroll to the vertical centre
+    updatePadding() {
+        const { scroller, list } = this.el;
+        if (!scroller || !list) return;
+        const half = `${Math.round(scroller.clientHeight / 2)}px`;
+        list.style.paddingTop = half;
+        list.style.paddingBottom = half;
+    }
+
+    scrollToIndex(i, smooth = true) {
+        const scroller = this.el.scroller;
+        const el = this.lineEls[Math.max(0, i)];
+        if (!scroller || !el) return;
+        const top = el.offsetTop + el.offsetHeight / 2 - scroller.clientHeight / 2;
+        scroller.scrollTo({ top, behavior: smooth ? 'smooth' : 'auto' });
+    }
+
+    isFollowing() {
+        return performance.now() >= this.followPausedUntil;
+    }
+
+    resumeFollow() {
+        this.followPausedUntil = 0;
+        if (this.el.resync) this.el.resync.classList.add('hidden');
+        this.scrollToIndex(this.currentIndex);
     }
 
     clear() {
@@ -353,12 +541,17 @@ class LyricsController {
         this.abort = null;
         this.track = null;
         this.lines = [];
+        this.versions = [];
+        this.versionIndex = 0;
         this.kind = 'idle';
         this.clock = null;
         this.paused = false;
         this.currentIndex = -2;
-        this.setStatus('');
-        this.render(true);
+        this.statusText = '';
+        this.state = 'idle';
+        if (this.el.overlay) this.el.overlay.classList.remove('lyrics-overlay--paused');
+        this.buildList();
+        this.render();
     }
 
     findIndex(t) {
@@ -373,9 +566,13 @@ class LyricsController {
 
     // Called every animation frame
     update() {
-        if (!this.enabled || this.kind !== 'synced' || !this.clock || !this.lines.length) return;
+        if (!this.clock) return;
         const pos = this.clock();
         if (pos == null || !isFinite(pos)) return;
+        this.renderProgress(pos);
+
+        if (!this.enabled || this.kind !== 'synced' || !this.lines.length) return;
+        if (this.followPausedUntil && this.isFollowing()) this.resumeFollow();
         const t = pos - (this.offsets[this.sourceType] || 0);
         const idx = this.findIndex(t);
 
@@ -393,45 +590,115 @@ class LyricsController {
             const est = Math.max(1.2, line.text.length * 0.075 + 0.8);
             progress = Math.max(0, Math.min(1, (t - line.time) / Math.max(0.3, Math.min(gap, est))));
         }
-        if (this.el.current) this.el.current.style.setProperty('--p', `${(progress * 100).toFixed(1)}%`);
+        if (this.currentEl) this.currentEl.style.setProperty('--p', `${(progress * 100).toFixed(1)}%`);
     }
 
-    lineText(i) {
-        if (i < 0 || i >= this.lines.length) return '';
-        return this.lines[i].text || '♪';
+    static formatTime(sec) {
+        if (sec == null || !isFinite(sec) || sec < 0) sec = 0;
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${s < 10 ? '0' : ''}${s}`;
+    }
+
+    renderProgress(pos) {
+        const e = this.el;
+        const dur = this.track && this.track.duration;
+        if (!e.npProgress || !dur) return;
+        const p = Math.max(0, Math.min(1, pos / dur));
+        e.npFill.style.transform = `scaleX(${p.toFixed(4)})`;
+        const text = LyricsController.formatTime(Math.min(pos, dur));
+        if (text !== this.lastProgressText) {
+            this.lastProgressText = text;
+            e.npElapsed.textContent = text;
+        }
     }
 
     renderLines(idx) {
-        const e = this.el;
-        if (!e.current) return;
-        const plain = (i) => (i >= 0 && i < this.lines.length) ? this.lines[i].text : '';
-        e.prev.textContent = plain(idx - 1);
-        e.current.textContent = idx >= 0 ? this.lineText(idx) : '♪';
-        e.next.textContent = plain(idx + 1);
-        // Restart the entry animation
-        e.current.classList.remove('lyrics-line--enter');
-        void e.current.offsetWidth;
-        e.current.classList.add('lyrics-line--enter');
+        if (this.currentEl) this.currentEl.style.removeProperty('--p');
+        this.lineEls.forEach((el, i) => {
+            const d = Math.abs(i - idx);
+            el.classList.toggle('is-current', i === idx);
+            el.classList.toggle('is-near', d === 1);
+            el.classList.toggle('is-past', i < idx);
+        });
+        this.currentEl = this.lineEls[idx] || null;
+        if (this.isFollowing()) this.scrollToIndex(idx);
     }
 
-    render(force) {
-        const e = this.el;
-        if (!e.overlay) return;
-        const visible = this.enabled && this.kind !== 'idle';
-        e.overlay.classList.toggle('hidden', !visible);
-        if (e.track) {
-            e.track.textContent = this.track
-                ? `♪ ${this.track.title}${this.track.artist ? ' — ' + this.track.artist : ''}`
-                : '';
+    showsLines() {
+        return this.enabled && this.kind === 'synced' && this.lines.length > 0;
+    }
+
+    renderFocus() {
+        if (this.el.container) {
+            this.el.container.classList.toggle('lyrics-focus', this.style.focus && this.showsLines());
         }
-        const showLines = this.kind === 'synced' && this.lines.length > 0;
-        e.overlay.classList.toggle('lyrics-overlay--nolines', !showLines);
-        if (!showLines) {
-            e.prev.textContent = '';
-            e.current.textContent = '';
-            e.next.textContent = '';
-        } else if (force) {
+    }
+
+    render() {
+        const e = this.el;
+        if (e.enabled) e.enabled.checked = this.enabled;
+        if (e.dockToggle) e.dockToggle.setAttribute('aria-pressed', String(this.enabled));
+
+        if (e.overlay) {
+            const show = this.showsLines();
+            const wasHidden = e.overlay.classList.contains('hidden');
+            e.overlay.classList.toggle('hidden', !show);
+            if (show && wasHidden) {
+                // Layout only exists once visible: size the padding, then jump to the current line
+                requestAnimationFrame(() => {
+                    this.updatePadding();
+                    this.scrollToIndex(this.currentIndex, false);
+                });
+            }
             this.currentIndex = -2;
         }
+        this.renderFocus();
+        this.renderCard();
+    }
+
+    renderCard() {
+        const e = this.el;
+        if (!e.np) return;
+        const live = this.sourceType === 'system' || this.sourceType === 'mic';
+        const visible = this.sourceType !== 'none';
+        e.np.classList.toggle('hidden', !visible);
+        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !this.autoIdentify);
+        if (!visible) return;
+
+        const sourceLabel = { system: 'PC audio', mic: 'Microphone', file: 'Audio file' }[this.sourceType] || '';
+        let state = this.track ? 'found' : (this.state || 'listening');
+        if (this.paused) state = 'paused';
+        const stateLabel = {
+            found: this.sourceType === 'file' ? '' : 'Recognized',
+            listening: 'Listening',
+            identifying: 'Identifying',
+            paused: 'Paused',
+            missing: 'Not recognized',
+            error: 'Unavailable',
+            idle: sourceLabel
+        }[state] || sourceLabel;
+
+        e.np.dataset.state = state;
+        e.npState.textContent = `${sourceLabel}${stateLabel && stateLabel !== sourceLabel ? ' · ' + stateLabel : ''}`;
+
+        if (this.track) {
+            e.npTitle.textContent = this.track.title;
+            e.npArtist.textContent = this.track.artist || '';
+            e.npNote.textContent = this.statusText;
+        } else {
+            e.npTitle.textContent = live && this.autoIdentify ? 'Waiting for a song' : sourceLabel;
+            e.npArtist.textContent = this.statusText || (live && !this.autoIdentify ? 'Song recognition is off' : '');
+            e.npNote.textContent = '';
+        }
+
+        const dur = this.track && this.track.duration;
+        e.npProgress.classList.toggle('hidden', !dur);
+        if (dur) e.npDuration.textContent = LyricsController.formatTime(dur);
+        else this.lastProgressText = '';
+
+        const versions = this.versions.length;
+        e.npVersion.classList.toggle('hidden', versions < 2);
+        if (versions >= 2) e.npVersion.textContent = `Lyrics version ${this.versionIndex + 1}/${versions}`;
     }
 }

@@ -130,6 +130,11 @@ export default {
             return json({ code, msg }, 200, cors);
         }
         const match = trimMatch(data.metadata && data.metadata.music);
+        if (match) {
+            // Visible in `wrangler dev` / `wrangler tail`; useful for calibrating lyric sync
+            console.log(`match "${match.title}" by ${match.artists.join(', ')} | clipBytes=${body.length} play_offset=${match.play_offset_ms} ` +
+                `sample=${match.sample_begin_time_offset_ms}-${match.sample_end_time_offset_ms} db=${match.db_begin_time_offset_ms}-${match.db_end_time_offset_ms} score=${match.score}`);
+        }
         return json(match ? { code: 0, msg: 'Success', match } : { code: 1001, msg: 'No result' }, 200, cors);
     }
 };

@@ -53,7 +53,7 @@ class SongRecognizer {
         this.ring = new Float32Array(Math.ceil(audioContext.sampleRate * this.RING_SEC));
 
         if (!this.endpoint) {
-            this.onStatus('Song recognition is not configured (see worker/README.md)');
+            this.onStatus('Song recognition is not configured (see worker/README.md)', 'error');
             return;
         }
 
@@ -89,11 +89,11 @@ class SongRecognizer {
             sourceNode.connect(this.node);
         } catch (err) {
             console.error('Could not start audio capture for recognition:', err);
-            this.onStatus('Song recognition unavailable in this browser');
+            this.onStatus('Song recognition unavailable in this browser', 'error');
             return;
         }
 
-        this.onStatus('Listening…');
+        this.onStatus('Listening…', 'listening');
         this.timer = setInterval(() => this.tick(), 500);
     }
 
@@ -145,7 +145,7 @@ class SongRecognizer {
     identifyNow() {
         if (!this.ctx) return;
         if (!this.endpoint) {
-            this.onStatus('Song recognition is not configured (see worker/README.md)');
+            this.onStatus('Song recognition is not configured (see worker/README.md)', 'error');
             return;
         }
         this.failures = 0;
@@ -164,14 +164,14 @@ class SongRecognizer {
             this.pauseStart = this.lastLoudTime;
             this.loudRunStart = null;
             this.onPause(true);
-            if (!this.current) this.onStatus('Waiting for audio…');
+            if (!this.current) this.onStatus('Waiting for audio…', 'paused');
         } else if (this.paused && silentFor < 0.5) {
             // Resumed: assume playback continued where it stopped, then confirm soon
             this.paused = false;
             if (this.anchor) this.anchor.ctxTime += (now - this.pauseStart);
             this.onPause(false);
             this.nextAttemptAt = Math.min(this.nextAttemptAt, now + this.MIN_CLIP_SEC + 1);
-            if (!this.current) this.onStatus('Listening…');
+            if (!this.current) this.onStatus('Listening…', 'listening');
         }
 
         // Song should have ended → look for the next one once enough new audio is in
@@ -188,7 +188,7 @@ class SongRecognizer {
         const available = this.filled / this.ctx.sampleRate;
         const minLen = manual ? 3 : this.MIN_CLIP_SEC;
         if (runLen < minLen || available < minLen) {
-            if (manual) this.onStatus('Need a few seconds of audio first…');
+            if (manual) this.onStatus('Need a few seconds of audio first…', 'listening');
             return;
         }
         this.identify(Math.min(this.CLIP_SEC, runLen, available));
@@ -259,7 +259,7 @@ class SongRecognizer {
         const controller = new AbortController();
         this.inFlight = controller;
         const timeout = setTimeout(() => controller.abort(), 15000);
-        if (!this.current) this.onStatus('Identifying song…');
+        if (!this.current) this.onStatus('Identifying song…', 'identifying');
 
         let data = null;
         try {
@@ -340,20 +340,20 @@ class SongRecognizer {
                     this.anchor = null;
                     this.onMatch(null);
                 }
-                this.onStatus('Song not recognized — still listening…');
+                this.onStatus('Song not recognized — still listening…', 'missing');
             }
             return;
         }
 
         if (code === 3003 || code === 3015) {
             this.nextAttemptAt = now + (code === 3003 ? 600 : 60);
-            this.onStatus(code === 3003 ? 'Recognition quota reached — try later' : 'Recognition busy — retrying soon');
+            this.onStatus(code === 3003 ? 'Recognition quota reached — try later' : 'Recognition busy — retrying soon', 'error');
             return;
         }
 
         console.warn('[recognizer] error', data);
         this.failures++;
         this.nextAttemptAt = now + 30;
-        if (!this.current) this.onStatus('Recognition service unavailable — retrying');
+        if (!this.current) this.onStatus('Recognition service unavailable — retrying', 'error');
     }
 }

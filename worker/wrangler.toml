@@ -4,7 +4,7 @@ compatibility_date = "2025-06-01"
 
 [vars]
 # Your ACRCloud project's host, from the ACRCloud console (e.g. identify-eu-west-1.acrcloud.com)
-ACR_HOST = "identify-eu-west-1.acrcloud.com"
+ACR_HOST = "identify-ap-southeast-1.acrcloud.com"
 # Comma-separated list of sites allowed to call this worker
 ALLOWED_ORIGINS = "https://tanishq-haldiya.github.io,http://localhost:8080,http://127.0.0.1:8080"
 
