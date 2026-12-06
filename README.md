@@ -1,7 +1,6 @@
 # Live Audio Visualizer 🎵⚡
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-brightgreen?style=for-the-badge&logo=github)](https://tanishq-haldiya.github.io/Live-Audio-Visualizer/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=for-the-badge)](LICENSE)
 [![Vanilla JS](https://img.shields.io/badge/Vanilla-JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![HTML5 Canvas](https://img.shields.io/badge/HTML5-Canvas-E34F26?style=for-the-badge&logo=html5&logoColor=white)](https://developer.mozilla.org/en-US/docs/Web/API/Canvas_API)
 [![Web Audio API](https://img.shields.io/badge/Web%20Audio-API-teal?style=for-the-badge)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API)
@@ -168,9 +167,3 @@ The full guide is in [`worker/README.md`](worker/README.md).
 
 - Synced lyrics by [LRCLIB](https://lrclib.net), a free and open lyrics database built by its community.
 - Song recognition by [ACRCloud](https://www.acrcloud.com).
-
----
-
-## 📄 License
-
-This project is open-source and available under the [MIT License](LICENSE).

@@ -26,7 +26,7 @@ Then open http://localhost:8080 (`.claude/launch.json` has this as the `static` 
 - `recognizer.js` + `capture-worklet.js`: `SongRecognizer` keeps a 15 s mono ring buffer (filled by an AudioWorklet, with a ScriptProcessor fallback), sends 16 kHz WAV clips to the Worker, schedules re-checks, and tracks song position.
 - `worker/`: a Cloudflare Worker (`src/index.js`, `wrangler.toml`) that signs ACRCloud identify requests with the secret and returns a trimmed match. It is deployed separately with `npx wrangler deploy`; setup is in `worker/README.md`. It is not part of the static site.
 - `style.css`: lines ~1–749 are a pasted generic design system (CSS variables, `.btn`, `.form-control`, `.status--*`, light/dark tokens, ending at `/* END PERPLEXITY DESIGN SYSTEM */`). After that comes a partially duplicated second token block and then the app-specific styles. The player UI section starts with tokens on `.visualizer-container` (`--ui-accent`, `--ui-glass`, ...) and covers the dock, now-playing card, drawer (switches, segmented controls), the centred lyrics column (`.lyric`, `.is-current`, `.is-near`; variants `--backdrop`, `--palette`, `--seekable`, `.lyrics-focus`), the `.ui-idle` fade, the error dialog, and a mobile breakpoint where the dock wraps into two rows and the drawer sits above it. Put app-specific changes in that later section.
-- `README.md`: user-facing docs; it covers features in detail. It links to a `LICENSE` file that does not exist yet.
+- `README.md`: user-facing docs; it covers features in detail. The repo has no license file, so don't add license badges or links unless one is added.
 
 ## Architecture (`app.js`)
 
