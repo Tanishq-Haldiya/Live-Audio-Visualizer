@@ -20,7 +20,7 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 - **Recognizes what's playing**: In PC audio and microphone mode, a ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) audio fingerprinting through a small Cloudflare Worker. The app re-checks every ~30 s to follow song changes and correct drift, and pauses the lyrics while the audio is silent.
 - **Works with any language**: Lyrics come from [LRCLIB](https://lrclib.net), a free, open synced-lyrics database with English, Hindi, and many other languages.
 - **Uploaded files need no recognition**: The song is read from the file's tags (ID3 for MP3, Vorbis comments for FLAC/OGG/Opus) or from an `Artist - Title` filename, and sync is exact because the position comes from the player itself. No audio leaves your device.
-- **Synced, scrollable lyrics**: A centred column of every line. The current line is highlighted with a karaoke-style fill and kept in the middle of the screen, and lines fade towards the edges. Scroll with the wheel, touch or arrow keys to browse; auto-follow resumes after a few seconds or via **Back to current line**. For uploaded files, clicking a line jumps the song there.
+- **Synced, scrollable lyrics**: A centred column of every line. The current line is highlighted with a karaoke-style fill and kept in the middle of the screen, and lines fade towards the edges. Scroll with the wheel, touch or arrow keys to browse; auto-follow resumes after a few seconds or via **Back to current line**. For uploaded files, clicking a line jumps the song there. If LRCLIB only has unsynced (plain) lyrics for a song, the full text is shown instead, without highlighting, for you to scroll through yourself.
 - **Version-aware**: Lyrics are matched to the song's length. If a different edit is timed differently, switch between alternative timed versions from the now-playing card (`V`).
 - **Timing controls**: Nudge lyrics ±0.25 s with `[` / `]`, saved separately for files, PC audio and microphone.
 - **Lyrics styling**: Text size, a readability backdrop, a highlight coloured from the active palette, and a focus mode that dims the visualizer while lyrics show.
@@ -96,7 +96,7 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 | --- | --- |
 | *No system audio detected* | In the share dialog, choose **Entire Screen** and tick **Share system audio**. |
 | *Song not recognized — still listening…* | Make sure the music is loud enough and not a cover, remix, or live version; click **Re-identify** on the card. |
-| *No lyrics found* / *Instrumental* | LRCLIB has no synced lyrics for that song (or it has none). You can add them at [lrclib.net](https://lrclib.net). |
+| *No lyrics found* / *Instrumental* | LRCLIB has no lyrics for that song (or it is instrumental). You can add them at [lrclib.net](https://lrclib.net). |
 | Lyrics consistently early or late | Nudge with `[` / `]`, or try another lyrics version with `V`. |
 | *Recognition quota reached* | The ACRCloud request quota is used up; recognition resumes later. File lyrics keep working. |
 
