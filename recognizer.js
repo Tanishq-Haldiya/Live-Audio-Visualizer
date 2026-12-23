@@ -21,12 +21,14 @@ class SongRecognizer {
         this.TARGET_RATE = 16000;
 
         // Players leave a short silence when the track changes (0.9 s or more in a real recording,
-        // where no song had a gap over 0.2 s), so a gap is a free, local "maybe a new song" signal.
+        // where no song contained even one silent ~0.09 s capture chunk), so a gap is a free, local
+        // "maybe a new song" signal. Seeking within a song leaves no gap, click or dip to detect.
         // Comparing spectra was tried too, but sections of one song differ more than some songs do.
-        this.GAP_SEC = 0.4;
-        this.FRESH_CLIP_SEC = 7;     // audio to collect after a gap before identifying it
-        this.GAP_SPACING_SEC = 20;   // minimum time between a request and a gap-triggered one
-        this.GAP_SPACING_MISS_SEC = 45; // same, after repeated misses (speech is full of gaps)
+        this.GAP_SEC = 0.08;
+        this.FRESH_CLIP_SEC = 6;     // audio to collect after a gap before identifying it
+        this.GAP_SPACING_SEC = 10;   // minimum time between a request and a gap-triggered one;
+        this.GAP_SPACING_MAX_SEC = 90; // doubles up to this when a song's own gaps keep changing nothing
+        this.GAP_SPACING_MISS_SEC = 45; // after repeated misses (speech is full of gaps)
 
         this.ctx = null;
         this.node = null;
@@ -61,6 +63,8 @@ class SongRecognizer {
         this.checksForSong = 0;  // requests since the current song was first matched
         this.lastRequestAt = -Infinity;
         this.freshSince = null;  // after a gap, only audio from here on goes in the clip
+        this.gapPending = false; // the next request was prompted by a gap
+        this.falseGaps = 0;      // gap checks in a row that found nothing had changed
         this.silentSec = 0;      // length of the current silence, counted in samples
         this.blockedUntil = 0;   // quota / rate limit: no automatic requests before this
         this.requestCount = 0;
@@ -162,15 +166,18 @@ class SongRecognizer {
 
     // Audio came back after a short silence: possibly a new song, so re-identify from here
     onGap(resumedAt) {
-        console.debug(`[recognizer] ${this.silentSec.toFixed(2)} s gap, checking for a new song`);
+        console.debug(`[recognizer] ${this.silentSec.toFixed(2)} s gap, re-checking song and position`);
         this.freshSince = resumedAt;
+        this.gapPending = true;
         this.scheduleAt(this.nextAttemptAt);
     }
 
     // Sets the next automatic attempt, bringing it forward if a gap is waiting to be checked
     scheduleAt(time) {
         if (this.freshSince !== null) {
-            const spacing = this.failures >= 4 ? this.GAP_SPACING_MISS_SEC : this.GAP_SPACING_SEC;
+            const spacing = this.failures >= 4
+                ? this.GAP_SPACING_MISS_SEC
+                : Math.min(this.GAP_SPACING_MAX_SEC, this.GAP_SPACING_SEC * Math.pow(2, this.falseGaps));
             time = Math.min(time, Math.max(this.freshSince + this.FRESH_CLIP_SEC, this.lastRequestAt + spacing));
         }
         this.nextAttemptAt = time;
@@ -183,6 +190,16 @@ class SongRecognizer {
         return this.anchor.pos + (t - this.anchor.ctxTime);
     }
 
+    // The user says the song is at this position right now (clicked the lyric line they hear).
+    // Applies at once, then a fresh clip corrects the reaction time.
+    setPosition(seconds) {
+        if (!this.ctx || !this.current) return;
+        const t = this.paused ? this.pauseStart : this.ctx.currentTime;
+        this.anchor = { pos: seconds, ctxTime: t };
+        this.freshSince = this.ctx.currentTime;
+        this.scheduleAt(this.nextAttemptAt);
+    }
+
     identifyNow() {
         if (!this.ctx) return;
         if (!this.endpoint) {
@@ -190,6 +207,14 @@ class SongRecognizer {
             return;
         }
         this.failures = 0;
+        this.blockedUntil = 0;
+        if (this.current && !this.paused) {
+            // Usually pressed because something jumped: older audio would match the old position
+            const now = this.ctx.currentTime;
+            this.freshSince = Math.max(this.freshSince || 0, now - 3);
+            this.nextAttemptAt = this.freshSince + this.FRESH_CLIP_SEC;
+            return;
+        }
         this.nextAttemptAt = 0;
         this.tick(true);
     }
@@ -305,6 +330,8 @@ class SongRecognizer {
         this.inFlight = controller;
         this.lastRequestAt = ctx.currentTime;
         this.freshSince = null;
+        const wasGap = this.gapPending;
+        this.gapPending = false;
         this.requestCount++;
         console.debug(`[recognizer] request #${this.requestCount} (${(clipMs / 1000).toFixed(1)} s clip)`);
         const timeout = setTimeout(() => controller.abort(), 15000);
@@ -327,10 +354,10 @@ class SongRecognizer {
             if (this.inFlight === controller) this.inFlight = null;
         }
         if (this.ctx !== ctx) return; // detached meanwhile
-        this.handleResult(data, clipMs, clipEndCtx);
+        this.handleResult(data, clipMs, clipEndCtx, wasGap);
     }
 
-    handleResult(data, clipMs, clipEndCtx) {
+    handleResult(data, clipMs, clipEndCtx, wasGap = false) {
         const now = this.ctx.currentTime;
         const code = data && typeof data.code === 'number' ? data.code : -1;
 
@@ -359,13 +386,17 @@ class SongRecognizer {
             if (sameSong) {
                 // Only re-anchor if drift is noticeable, to avoid jitter
                 const predicted = this.getPosition();
-                if (predicted === null || Math.abs(predicted - (newAnchor.pos + (now - clipEndCtx))) > 0.35) {
-                    this.anchor = newAnchor;
-                }
+                const drift = predicted === null ? Infinity : Math.abs(predicted - (newAnchor.pos + (now - clipEndCtx)));
+                // A jump while the request was in flight makes its position stale; the next check covers it
+                const stale = this.freshSince !== null && clipEndCtx <= this.freshSince;
+                if (drift > 0.35 && !stale) this.anchor = newAnchor;
+                if (drift > 1.5) this.falseGaps = 0;
+                else if (wasGap) this.falseGaps++;
             } else {
                 this.current = track;
                 this.anchor = newAnchor;
                 this.checksForSong = 0;
+                this.falseGaps = 0;
                 this.onMatch(track);
             }
             this.failures = 0;

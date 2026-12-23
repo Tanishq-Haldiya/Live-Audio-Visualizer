@@ -17,10 +17,11 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 ## ✨ Features
 
 ### 🎤 Automatic Song Detection & Timed Lyrics
-- **Recognizes what's playing**: In PC audio and microphone mode, a ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) audio fingerprinting through a small Cloudflare Worker. To save requests it re-checks once about 45 s after a match, then every ~90 s, plus right after the song should end. In between, it listens for the short silence players leave when the track changes, so skipping to another song is usually picked up in about 10 s. Lyrics pause while the audio is silent.
+- **Recognizes what's playing**: In PC audio and microphone mode, a ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) audio fingerprinting through a small Cloudflare Worker. To save requests it re-checks once about 45 s after a match, then every ~90 s, plus right after the song should end. In between, it listens for the short silence players leave between tracks, so skipping to another song is usually picked up in about 8-10 s. Jumping within a song leaves no silence, so click the line you hear (or **Re-identify**) to catch up straight away. Lyrics pause while the audio is silent.
+- **Exact sync on Windows (optional)**: Run the small [local helper](helper/README.md) and PC audio mode takes the song and position from Windows' media controls. Lyrics follow jumps and song changes in about a second, with no recognition requests.
 - **Works with any language**: Lyrics come from [LRCLIB](https://lrclib.net), a free, open synced-lyrics database with English, Hindi, and many other languages.
 - **Uploaded files need no recognition**: The song is read from the file's tags (ID3 for MP3, Vorbis comments for FLAC/OGG/Opus) or from an `Artist - Title` filename, and sync is exact because the position comes from the player itself. No audio leaves your device.
-- **Synced, scrollable lyrics**: A centred column of every line. The current line is highlighted with a karaoke-style fill and kept in the middle of the screen, and lines fade towards the edges. Scroll with the wheel, touch or arrow keys to browse; auto-follow resumes after a few seconds or via **Back to current line**. For uploaded files, clicking a line jumps the song there.
+- **Synced, scrollable lyrics**: A centred column of every line. The current line is highlighted with a karaoke-style fill and kept in the middle of the screen, and lines fade towards the edges. Scroll with the wheel, touch or arrow keys to browse; auto-follow resumes after a few seconds or via **Back to current line**. For uploaded files, clicking a line jumps the song there. For PC audio and the microphone, click the line you're hearing to sync the lyrics to it instantly.
 - **Version-aware**: Lyrics are matched to the song's length. If a different edit is timed differently, switch between alternative timed versions from the now-playing card (`V`).
 - **Timing controls**: Nudge lyrics ±0.25 s with `[` / `]`, saved separately for files, PC audio and microphone.
 - **Lyrics styling**: Text size, a readability backdrop, a highlight coloured from the active palette, and a focus mode that dims the visualizer while lyrics show.
@@ -89,6 +90,7 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 
 ### 🔒 Privacy
 - **PC audio & microphone**: Only while *Auto-identify songs* is on (Settings → Lyrics), short audio clips (~10 s) are sent to ACRCloud via the project's Cloudflare Worker to identify the song. Neither the app nor its Worker keeps the clips. Turn the setting off to keep all audio on your device.
+- **Windows helper**: Song details go from your PC to the page in your own browser. While the helper supplies the song, no audio is sent to ACRCloud.
 - **Uploaded files**: Audio never leaves your device. Only the song title and artist are sent to LRCLIB to look up lyrics.
 
 ### 🩺 Troubleshooting
@@ -146,6 +148,8 @@ The full guide is in [`worker/README.md`](worker/README.md).
 | `index.html` | Page markup: welcome screen, canvas, now-playing card, lyrics, dock, settings drawer. |
 | `app.js` | `AudioVisualizer`: audio sources, Web Audio graph, rendering loop, visualizations, UI wiring. |
 | `lyrics.js` | LRC parser, LRCLIB lookup, scrollable lyrics, now-playing card, lyric settings. |
+| `nowplaying.js` | Reads the song and position from the optional Windows helper. |
+| `helper/` | The optional Windows helper (PowerShell, nothing to install). |
 | `recognizer.js` | Rolling audio capture, WAV clip encoding, recognition scheduling, song-position tracking. |
 | `capture-worklet.js` | AudioWorklet that streams mono audio to `recognizer.js`. |
 | `tags.js` | Dependency-free reader for ID3, FLAC, and Ogg/Opus tags. |

@@ -58,6 +58,6 @@ The browser console logs each match as `[recognizer] match …` at the verbose/d
 
 ## Request budget
 
-Every recognition request counts against the ACRCloud quota (the free trial allows 1000 requests and 2 per second). To make it last, the app re-checks a recognised song only about 45 s after the match, then every ~90 s, and once just after the song should have ended. It also re-identifies after a silence of 0.4 s or more, because players leave a short gap when the track changes. With gapless playback or crossfade there is no gap, so a skip can take up to ~90 s to notice; use **Re-identify** on the card.
+Every recognition request counts against the ACRCloud quota (the free trial allows 1000 requests and 2 per second). To make it last, the app re-checks a recognised song only about 45 s after the match, then every ~90 s, and once just after the song should have ended. It also re-identifies after a silence of about 0.1 s or more, because players leave a short gap between tracks; songs with gaps of their own are checked less and less often. Without a gap (jumping within a song, gapless playback, crossfade) a change can take up to ~90 s to notice; use **Re-identify** on the card, or click the lyric line you hear.
 
 Each request is logged in the browser console (verbose level) as `[recognizer] request #N`.

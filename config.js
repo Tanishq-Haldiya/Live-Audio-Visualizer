@@ -9,5 +9,10 @@ const LAV_IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 window.LAV_CONFIG = {
     recognizeEndpoint: LAV_IS_LOCAL
         ? 'http://127.0.0.1:8787/identify'
-        : 'https://lav-recognize.tanishq-haldiya.workers.dev/identify'
+        : 'https://lav-recognize.tanishq-haldiya.workers.dev/identify',
+    // Optional Windows helper that reports the playing song and position (see helper/)
+    helperUrl: 'http://localhost:8788/now',
+    // Off by default on the public site: visitors don't have the helper, and browsers may ask
+    // permission before a website can reach a program on the same computer
+    useHelperByDefault: LAV_IS_LOCAL
 };

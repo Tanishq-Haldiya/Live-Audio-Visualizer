@@ -75,8 +75,32 @@ class AudioVisualizer {
                 this.lyrics.setTrack(track);
             }
         });
-        this.lyrics.onSeek = (seconds) => this.seekFile(seconds);
+        // Clicking a line seeks a file; for live audio it tells the app where the song is now
+        this.lyrics.onSeek = (seconds) => {
+            if (this.audioSourceType === 'file') this.seekFile(seconds);
+            else if (this.helper.active) this.helper.setPosition(seconds);
+            else this.recognizer.setPosition(seconds);
+        };
+        // Song info from Windows (exact and free); recognition takes over when there is none
+        this.helper = new NowPlayingHelper({
+            isAudible: () => !!this.dataArray && this.dataArray.some((v) => v > 0),
+            onPause: (paused) => this.lyrics.setPaused(paused),
+            onTrack: (track) => {
+                this.recognizer.detach();
+                this.lyrics.setPaused(false);
+                this.lyrics.setClock(() => this.helper.getPosition());
+                this.lyrics.setTrack(track);
+            },
+            onUnavailable: () => this.attachRecognizer()
+        });
+        this.lyrics.onUseHelperChange = () => {
+            if (this.audioSourceType === 'system') this.startRecognition();
+        };
         this.lyrics.onIdentifyRequest = () => {
+            if (this.helper.active) {
+                this.helper.refresh();
+                return;
+            }
             if (!this.lyrics.autoIdentify) {
                 this.lyrics.setWaiting('Turn on auto-identify to recognize songs');
                 return;
@@ -85,8 +109,9 @@ class AudioVisualizer {
         };
         this.lyrics.onAutoIdentifyChange = (on) => {
             if (this.audioSourceType !== 'mic' && this.audioSourceType !== 'system') return;
+            if (this.helper.active) return; // no audio is being sent; applies if recognition takes over
             if (on) {
-                this.startRecognition();
+                this.attachRecognizer();
             } else {
                 this.recognizer.detach();
                 this.lyrics.clear();
@@ -95,6 +120,18 @@ class AudioVisualizer {
     }
     
     startRecognition() {
+        this.recognizer.detach();
+        this.helper.stop();
+        // The helper knows what this PC plays, so it can't help with the microphone
+        if (this.audioSourceType === 'system' && this.lyrics.useHelper) {
+            this.lyrics.clear();
+            this.helper.start(); // calls attachRecognizer() if it has nothing
+        } else {
+            this.attachRecognizer();
+        }
+    }
+
+    attachRecognizer() {
         this.lyrics.clear();
         if (!this.lyrics.autoIdentify || !this.source) return;
         this.lyrics.setWaiting('Listening…');
@@ -554,6 +591,7 @@ class AudioVisualizer {
             audioFileInput.value = '';
         }
         
+        if (this.helper) this.helper.stop();
         if (this.recognizer) this.recognizer.detach();
         if (this.lyrics) {
             this.lyrics.clear();

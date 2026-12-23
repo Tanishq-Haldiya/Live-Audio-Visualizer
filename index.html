@@ -194,7 +194,11 @@
                     <span>Auto-identify songs<small>PC audio &amp; microphone</small></span>
                     <input type="checkbox" id="autoIdentify" class="switch" checked>
                 </label>
-                <p class="setting-note">To identify songs, short audio clips (about 10 s) are sent to ACRCloud. Uploaded files use their own tags instead, so no audio leaves your device.</p>
+                <label class="toggle-row">
+                    <span>Use Windows media info<small>PC audio, needs the local helper</small></span>
+                    <input type="checkbox" id="useHelper" class="switch">
+                </label>
+                <p class="setting-note">To identify songs, short audio clips (about 10 s) are sent to ACRCloud. Uploaded files use their own tags, and Windows media info comes from your PC, so in those cases no audio leaves your device.</p>
 
                 <h3 class="setting-heading">Appearance</h3>
                 <div class="setting">
@@ -237,10 +241,11 @@
         </div>
     </div>
 
-    <script src="config.js?v=3"></script>
+    <script src="config.js?v=4"></script>
     <script src="tags.js?v=1"></script>
-    <script src="lyrics.js?v=4"></script>
-    <script src="recognizer.js?v=4"></script>
-    <script src="app.js?v=18"></script>
+    <script src="lyrics.js?v=7"></script>
+    <script src="recognizer.js?v=6"></script>
+    <script src="nowplaying.js?v=1"></script>
+    <script src="app.js?v=20"></script>
 </body>
 </html>
