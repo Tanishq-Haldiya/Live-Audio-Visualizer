@@ -51,13 +51,65 @@ function rateLimitedInMemory(ip) {
     return false;
 }
 
+// Labels sometimes register a recording before release under dummy names ("TBC" by "Dummy Artist
+// Name UK") and never fix that entry. The audio match is right, but the names are useless.
+// Deliberately narrow, because real songs and albums are called things like "Dummy" or "Untitled".
+const PLACEHOLDER_TITLE = /^(tbc|tba|tbd|placeholder|(dummy|placeholder) (title|track|song)( name)?)$/i;
+const PLACEHOLDER_ARTIST = /^(tbc|tba|tbd|placeholder|(dummy|placeholder) artist\b.*)$/i;
+
+function isPlaceholder({ title, artists }) {
+    if (!title || !artists.length) return true;
+    if (artists.some((a) => PLACEHOLDER_ARTIST.test(a.trim()))) return true;
+    // A lone "TBC" could be a genuine title, but a properly named alternative is still the safer pick
+    return PLACEHOLDER_TITLE.test(title.trim());
+}
+
+function namesOf(m) {
+    return { title: m.title, artists: (m.artists || []).map((a) => a.name).filter(Boolean) };
+}
+
+// The entry's own names or, if those are placeholders, the ones from its linked Spotify/Deezer track
+function realNames(m) {
+    const own = namesOf(m);
+    if (!isPlaceholder(own)) return own;
+    const ext = m.external_metadata || {};
+    for (const service of [ext.spotify, ext.deezer]) {
+        for (const e of [].concat(service || [])) {
+            const names = { title: e.track && e.track.name, artists: (e.artists || []).map((a) => a.name).filter(Boolean) };
+            if (!isPlaceholder(names)) return names;
+        }
+    }
+    return own;
+}
+
+// "(Extended)", "[Extended Mix]", "- Radio Edit"... but not remixes, which are songs in their own right
+const VERSION_SUFFIX = /\s*(?:[([](?:extended|radio|single|album)(?: (?:mix|version|edit))?[)\]]|- (?:extended|radio|single|album)(?: (?:mix|version|edit))?)\s*$/i;
+
+function sameLength(a, b) {
+    return !!a.duration_ms && !!b.duration_ms && Math.abs(a.duration_ms - b.duration_ms) <= 3000;
+}
+
 function trimMatch(music) {
     if (!Array.isArray(music) || !music.length) return null;
-    const m = [...music].sort((a, b) => (b.score || 0) - (a.score || 0))[0];
+    const ranked = [...music].sort((a, b) => (b.score || 0) - (a.score || 0));
+    let m = ranked[0];
+    let names = realNames(m);
+    if (isPlaceholder(names)) {
+        const named = ranked.find((c) => !isPlaceholder(namesOf(c)));
+        if (named && sameLength(m, named)) {
+            m = named;
+            names = namesOf(m);
+        } else if (named) {
+            // Another version of the song (e.g. the extended mix): its offsets and length would put the
+            // lyrics out of sync, so borrow only its names and keep the top entry's timing
+            names = namesOf(named);
+            names.title = names.title.replace(VERSION_SUFFIX, '') || names.title;
+        }
+    }
     return {
         acrid: m.acrid,
-        title: m.title,
-        artists: (m.artists || []).map((a) => a.name).filter(Boolean),
+        title: names.title,
+        artists: names.artists,
         album: m.album && m.album.name,
         duration_ms: m.duration_ms,
         play_offset_ms: m.play_offset_ms,
@@ -129,7 +181,15 @@ export default {
             if (code === 3001 || code === 3014) console.error('ACRCloud auth error', code, msg);
             return json({ code, msg }, 200, cors);
         }
-        const match = trimMatch(data.metadata && data.metadata.music);
+        const music = data.metadata && data.metadata.music;
+        const match = trimMatch(music);
+        if (Array.isArray(music) && music.some((m) => isPlaceholder(namesOf(m)))) {
+            // Shows whether ACRCloud offered a properly named alternative
+            console.log('placeholder entry among candidates:', JSON.stringify(music.map((m) => ({
+                ...namesOf(m), score: m.score, acrid: m.acrid, duration: m.duration_ms, play_offset: m.play_offset_ms, isrc: m.external_ids && m.external_ids.isrc,
+                linked: Object.keys(m.external_metadata || {})
+            }))));
+        }
         if (match) {
             // Visible in `wrangler dev` / `wrangler tail`; useful for calibrating lyric sync
             console.log(`match "${match.title}" by ${match.artists.join(', ')} | clipBytes=${body.length} play_offset=${match.play_offset_ms} ` +
