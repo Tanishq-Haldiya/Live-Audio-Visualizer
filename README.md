@@ -61,9 +61,9 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 - **32-Bit Float Audio Resolution**: Eliminates 8-bit integer quantization steps and staircasing in the waveform visualization.
 
 ### 🎨 Customizable Settings
-- **Color Palettes**: Rainbow, Rainbow Gradient, Sunset Gradient, Cyberpunk Neon, Ocean, Fire, and Purple themes.
+- **Color Palettes**: Rainbow Gradient (default), Rainbow, Sunset Gradient, Cyberpunk Neon, Ocean, Fire, and Purple themes.
 - **Sensitivity Slider**: Dynamic gain scaling from `0.1x` to `10.0x`.
-- **FFT Size**: Selectable frequency resolution (`128`, `256`, `512`, `1024`, `2048` bins).
+- **FFT Size**: Selectable frequency resolution (`128`, `256`, `512`, `1024`, `2048` samples, default `2048`).
 - **Temporal Smoothing**: Adjustable smoothing time constant (`0.0` to `0.9`).
 
 ---

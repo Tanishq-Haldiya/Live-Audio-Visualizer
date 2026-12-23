@@ -20,11 +20,11 @@ class AudioVisualizer {
         
         // Settings
         this.settings = {
-            fftSize: 1024,
+            fftSize: 2048,
             smoothingTimeConstant: 0.8,
             gain: 1.0,
             visualizationType: 'bars',
-            colorScheme: 'rainbow'
+            colorScheme: 'gradient'
         };
         
         // Color schemes
@@ -702,6 +702,21 @@ class AudioVisualizer {
         return this.bufferLength;
     }
     
+    // A palette blended into 1024 evenly spaced colours, built once per scheme
+    getBlendTable(scheme) {
+        this.blendTables = this.blendTables || {};
+        if (!this.blendTables[scheme]) {
+            const stops = this.colorSchemes[scheme].map((hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)));
+            this.blendTables[scheme] = Array.from({ length: 1024 }, (_, i) => {
+                const pos = (i / 1023) * (stops.length - 1);
+                const a = Math.min(stops.length - 2, Math.floor(pos));
+                const rgb = stops[a].map((v, k) => Math.round(v + (stops[a + 1][k] - v) * (pos - a)));
+                return `rgb(${rgb.join(',')})`;
+            });
+        }
+        return this.blendTables[scheme];
+    }
+    
     drawFrequencyBars() {
         const centerY = this.canvas.height / 2;
         const activeBins = this.getActiveBinCount();
@@ -717,14 +732,9 @@ class AudioVisualizer {
         this.ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
         this.ctx.fillRect(0, centerY - 0.5, this.canvas.width, 1);
         
-        if (isGradientMode) {
-            // Continuous natural color transition across all bars
-            const gradient = this.ctx.createLinearGradient(0, 0, this.canvas.width, 0);
-            for (let c = 0; c < colors.length; c++) {
-                gradient.addColorStop(c / (colors.length - 1), colors[c]);
-            }
-            this.ctx.fillStyle = gradient;
-        }
+        // Continuous colour transition across all bars. One solid colour per bar looks the same as a
+        // canvas gradient fill but is far cheaper where the canvas isn't GPU-accelerated.
+        const blend = isGradientMode ? this.getBlendTable(scheme) : null;
         
         for (let i = 0; i < activeBins; i++) {
             // DC offset suppression on bin 0 (0 Hz electrical bias) so it doesn't spike artificially
@@ -738,7 +748,9 @@ class AudioVisualizer {
             const y = centerY - halfHeight;
             const height = halfHeight * 2;
             
-            if (!isGradientMode) {
+            if (blend) {
+                this.ctx.fillStyle = blend[Math.min(blend.length - 1, Math.floor(((i + 0.5) / activeBins) * blend.length))];
+            } else {
                 const colorIndex = Math.floor((i / activeBins) * colors.length);
                 this.ctx.fillStyle = colors[colorIndex % colors.length];
             }
