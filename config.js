@@ -12,7 +12,9 @@ window.LAV_CONFIG = {
         : 'https://lav-recognize.tanishq-haldiya.workers.dev/identify',
     // Optional Windows helper that reports the playing song and position (see helper/)
     helperUrl: 'http://localhost:8788/now',
-    // Off by default on the public site: visitors don't have the helper, and browsers may ask
-    // permission before a website can reach a program on the same computer
-    useHelperByDefault: LAV_IS_LOCAL
+    // Browsers may ask permission before a website can reach a program on the same computer, so
+    // the helper is only looked for by default where it can run at all
+    useHelperByDefault: /Windows/.test(navigator.userAgent),
+    // Sends short audio clips to ACRCloud and uses its request quota, so users choose to turn it on
+    useAcrcloudByDefault: false
 };
