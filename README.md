@@ -17,7 +17,7 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 ## ✨ Features
 
 ### 🎤 Automatic Song Detection & Timed Lyrics
-- **Recognizes what's playing**: In PC audio and microphone mode, a ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) audio fingerprinting through a small Cloudflare Worker. The app re-checks every ~30 s to follow song changes and correct drift, and pauses the lyrics while the audio is silent.
+- **Recognizes what's playing**: In PC audio and microphone mode, a ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) audio fingerprinting through a small Cloudflare Worker. To save requests it re-checks once about 45 s after a match, then every ~90 s, plus right after the song should end. In between, it listens for the short silence players leave when the track changes, so skipping to another song is usually picked up in about 10 s. Lyrics pause while the audio is silent.
 - **Works with any language**: Lyrics come from [LRCLIB](https://lrclib.net), a free, open synced-lyrics database with English, Hindi, and many other languages.
 - **Uploaded files need no recognition**: The song is read from the file's tags (ID3 for MP3, Vorbis comments for FLAC/OGG/Opus) or from an `Artist - Title` filename, and sync is exact because the position comes from the player itself. No audio leaves your device.
 - **Synced, scrollable lyrics**: A centred column of every line. The current line is highlighted with a karaoke-style fill and kept in the middle of the screen, and lines fade towards the edges. Scroll with the wheel, touch or arrow keys to browse; auto-follow resumes after a few seconds or via **Back to current line**. For uploaded files, clicking a line jumps the song there.

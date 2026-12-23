@@ -13,8 +13,20 @@ class SongRecognizer {
         this.RING_SEC = 15;
         this.SILENCE_RMS = 0.003;    // ~ -50 dBFS
         this.SILENCE_PAUSE_SEC = 3;  // silence this long = playback paused / song gap
-        this.RECHECK_SEC = 30;       // re-identify while a song is playing (song change + drift)
+        // Re-checks cost quota (ACRCloud's free tier is ~1000 requests a day), so after a match
+        // the app confirms once, then relies on silent gaps between tracks plus a slow safety net.
+        this.CONFIRM_SEC = 45;       // first re-check after a new match (confirms position / drift)
+        this.SAFETY_SEC = 90;        // later re-checks while the same song keeps playing
+        this.MISS_DELAYS = [8, 12, 20, 45, 90]; // back-off while nothing matches
         this.TARGET_RATE = 16000;
+
+        // Players leave a short silence when the track changes (0.9 s or more in a real recording,
+        // where no song had a gap over 0.2 s), so a gap is a free, local "maybe a new song" signal.
+        // Comparing spectra was tried too, but sections of one song differ more than some songs do.
+        this.GAP_SEC = 0.4;
+        this.FRESH_CLIP_SEC = 7;     // audio to collect after a gap before identifying it
+        this.GAP_SPACING_SEC = 20;   // minimum time between a request and a gap-triggered one
+        this.GAP_SPACING_MISS_SEC = 45; // same, after repeated misses (speech is full of gaps)
 
         this.ctx = null;
         this.node = null;
@@ -25,10 +37,12 @@ class SongRecognizer {
         this.reset();
     }
 
+    readSetting(key) {
+        try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+
     get endpoint() {
-        let override = null;
-        try { override = localStorage.getItem('lav.recognizeEndpoint'); } catch (e) { /* ignore */ }
-        return override || (window.LAV_CONFIG && window.LAV_CONFIG.recognizeEndpoint) || '';
+        return this.readSetting('lav.recognizeEndpoint') || (window.LAV_CONFIG && window.LAV_CONFIG.recognizeEndpoint) || '';
     }
 
     reset() {
@@ -44,6 +58,12 @@ class SongRecognizer {
         this.current = null;     // { acrid, title, artist, album, duration }
         this.nextAttemptAt = 0;
         this.failures = 0;
+        this.checksForSong = 0;  // requests since the current song was first matched
+        this.lastRequestAt = -Infinity;
+        this.freshSince = null;  // after a gap, only audio from here on goes in the clip
+        this.silentSec = 0;      // length of the current silence, counted in samples
+        this.blockedUntil = 0;   // quota / rate limit: no automatic requests before this
+        this.requestCount = 0;
     }
 
     async attach(audioContext, sourceNode) {
@@ -132,7 +152,28 @@ class SongRecognizer {
         if (rms > this.SILENCE_RMS) {
             this.lastLoudTime = now;
             if (this.loudRunStart === null) this.loudRunStart = now - chunk.length / this.ctx.sampleRate;
+            // Count samples, not clock time: a stalled main thread would otherwise look like a gap
+            if (this.silentSec >= this.GAP_SEC) this.onGap(now - chunk.length / this.ctx.sampleRate);
+            this.silentSec = 0;
+        } else {
+            this.silentSec += chunk.length / this.ctx.sampleRate;
         }
+    }
+
+    // Audio came back after a short silence: possibly a new song, so re-identify from here
+    onGap(resumedAt) {
+        console.debug(`[recognizer] ${this.silentSec.toFixed(2)} s gap, checking for a new song`);
+        this.freshSince = resumedAt;
+        this.scheduleAt(this.nextAttemptAt);
+    }
+
+    // Sets the next automatic attempt, bringing it forward if a gap is waiting to be checked
+    scheduleAt(time) {
+        if (this.freshSince !== null) {
+            const spacing = this.failures >= 4 ? this.GAP_SPACING_MISS_SEC : this.GAP_SPACING_SEC;
+            time = Math.min(time, Math.max(this.freshSince + this.FRESH_CLIP_SEC, this.lastRequestAt + spacing));
+        }
+        this.nextAttemptAt = time;
     }
 
     // Current song position in seconds, or null if unknown
@@ -163,6 +204,7 @@ class SongRecognizer {
             this.paused = true;
             this.pauseStart = this.lastLoudTime;
             this.loudRunStart = null;
+            this.freshSince = null;
             this.onPause(true);
             if (!this.current) this.onStatus('Waiting for audio…', 'paused');
         } else if (this.paused && silentFor < 0.5) {
@@ -183,8 +225,11 @@ class SongRecognizer {
         }
 
         if (this.inFlight || this.paused) return;
-        if (!manual && now < this.nextAttemptAt) return;
-        const runLen = this.loudRunStart === null ? 0 : now - this.loudRunStart;
+        if (!manual && now < Math.max(this.nextAttemptAt, this.blockedUntil)) return;
+        // Audio with constant gaps (speech) would never collect a clean clip: stop waiting for one
+        if (this.freshSince !== null && now > this.nextAttemptAt + 10) this.freshSince = null;
+        let runLen = this.loudRunStart === null ? 0 : now - this.loudRunStart;
+        if (this.freshSince !== null && !manual) runLen = Math.min(runLen, now - this.freshSince);
         const available = this.filled / this.ctx.sampleRate;
         const minLen = manual ? 3 : this.MIN_CLIP_SEC;
         if (runLen < minLen || available < minLen) {
@@ -258,6 +303,10 @@ class SongRecognizer {
 
         const controller = new AbortController();
         this.inFlight = controller;
+        this.lastRequestAt = ctx.currentTime;
+        this.freshSince = null;
+        this.requestCount++;
+        console.debug(`[recognizer] request #${this.requestCount} (${(clipMs / 1000).toFixed(1)} s clip)`);
         const timeout = setTimeout(() => controller.abort(), 15000);
         if (!this.current) this.onStatus('Identifying song…', 'identifying');
 
@@ -316,23 +365,29 @@ class SongRecognizer {
             } else {
                 this.current = track;
                 this.anchor = newAnchor;
+                this.checksForSong = 0;
                 this.onMatch(track);
             }
             this.failures = 0;
+            this.checksForSong++;
 
-            let next = this.RECHECK_SEC;
+            // Confirm once soon after a new match, then fall back to the slow safety net; the
+            // gap check and the end-of-song check in tick() cover song changes in between.
+            let next = this.checksForSong === 1 ? this.CONFIRM_SEC : this.SAFETY_SEC;
             if (track.duration) {
                 const remaining = track.duration - this.getPosition();
                 if (remaining > 0 && remaining < next) next = remaining + this.CLIP_SEC + 1;
             }
-            this.nextAttemptAt = now + next;
+            this.scheduleAt(now + next);
             return;
         }
 
         if (code === 1001) {
             this.failures++;
-            const delays = [8, 12, 20, 45];
-            this.nextAttemptAt = now + delays[Math.min(this.failures - 1, delays.length - 1)];
+            // Unknown songs (e.g. too new for the catalogue) back off to the safety-net interval;
+            // a gap between tracks still brings the next check forward.
+            const delays = this.MISS_DELAYS;
+            this.scheduleAt(now + delays[Math.min(this.failures - 1, delays.length - 1)]);
             if (!this.current || this.failures >= 2) {
                 // Lost the song (or never found it): stop showing stale lyrics after repeated misses
                 if (this.current && this.failures >= 2) {
@@ -346,7 +401,7 @@ class SongRecognizer {
         }
 
         if (code === 3003 || code === 3015) {
-            this.nextAttemptAt = now + (code === 3003 ? 600 : 60);
+            this.nextAttemptAt = this.blockedUntil = now + (code === 3003 ? 600 : 60);
             this.onStatus(code === 3003 ? 'Recognition quota reached — try later' : 'Recognition busy — retrying soon', 'error');
             return;
         }

@@ -55,3 +55,9 @@ Remove that override with `localStorage.removeItem('lav.recognizeEndpoint')`.
 ## Calibrating sync
 
 The browser console logs each match as `[recognizer] match …` at the verbose/debug level. It shows both the position the app works out from the `*_time_offset_ms` fields and ACRCloud's `play_offset_ms`. If lyrics are consistently early or late for PC audio, compare the two on a few songs. Users can also nudge timing with `[` / `]`.
+
+## Request budget
+
+Every recognition request counts against the ACRCloud quota (the free trial allows 1000 requests and 2 per second). To make it last, the app re-checks a recognised song only about 45 s after the match, then every ~90 s, and once just after the song should have ended. It also re-identifies after a silence of 0.4 s or more, because players leave a short gap when the track changes. With gapless playback or crossfade there is no gap, so a skip can take up to ~90 s to notice; use **Re-identify** on the card.
+
+Each request is logged in the browser console (verbose level) as `[recognizer] request #N`.
