@@ -2029,6 +2029,24 @@ input[type="range"]::-moz-range-thumb {
   opacity: 0.5;
 }
 
+/* Unsynced lyrics: no current line, so every line is readable and the text is a bit smaller */
+.lyrics-overlay--plain .lyric {
+  font-size: calc(clamp(17px, 1.9vw, 28px) * var(--lyrics-scale));
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.86);
+  transform: none;
+  cursor: auto;
+}
+
+.lyrics-overlay--plain .lyric--break {
+  height: 0.9em;
+  padding: 0;
+}
+
+.lyrics-overlay--plain.lyrics-overlay--seekable .lyric:hover {
+  color: rgba(255, 255, 255, 0.86);
+}
+
 .lyrics-resync {
   position: absolute;
   left: 50%;

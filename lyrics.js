@@ -312,6 +312,7 @@ class LyricsController {
         // Scrollable lyrics: user scrolling pauses auto-follow for a few seconds
         if (e.scroller) {
             const pauseFollow = () => {
+                if (this.kind !== 'synced') return; // unsynced lyrics have nothing to follow
                 this.followPausedUntil = performance.now() + 4000;
                 if (e.resync) e.resync.classList.remove('hidden');
             };
@@ -322,7 +323,7 @@ class LyricsController {
             });
             e.list.addEventListener('click', (ev) => {
                 const lineEl = ev.target.closest('.lyric');
-                if (!lineEl || !this.onSeek || this.sourceType === 'none') return;
+                if (!lineEl || !this.onSeek || this.sourceType === 'none' || this.kind !== 'synced') return;
                 const line = this.lines[parseInt(lineEl.dataset.i, 10)];
                 if (!line) return;
                 this.onSeek(line.time + (this.offsets[this.sourceType] || 0) + 0.02);
@@ -330,7 +331,7 @@ class LyricsController {
             });
             window.addEventListener('resize', () => {
                 this.updatePadding();
-                this.scrollToIndex(this.currentIndex, false);
+                if (this.kind === 'synced') this.scrollToIndex(this.currentIndex, false);
             });
         }
         if (e.resync) e.resync.addEventListener('click', () => this.resumeFollow());
@@ -370,7 +371,7 @@ class LyricsController {
         // Text size changes line heights: re-centre the current line
         requestAnimationFrame(() => {
             this.updatePadding();
-            this.scrollToIndex(this.currentIndex, false);
+            if (this.kind === 'synced') this.scrollToIndex(this.currentIndex, false);
         });
         if (e.backdrop) e.backdrop.checked = st.backdrop;
         if (e.highlight) e.highlight.checked = st.highlight === 'palette';
@@ -482,7 +483,10 @@ class LyricsController {
             } else if (result.kind === 'instrumental') {
                 this.setStatus('Instrumental');
             } else if (result.kind === 'plain') {
-                this.setStatus('Only unsynced lyrics available');
+                // No timestamps: show the whole text as a list the user scrolls through
+                this.lines = LyricsController.parsePlain(result.plain);
+                this.buildList();
+                this.setStatus('Unsynced lyrics · scroll to read');
             } else {
                 this.setStatus('No lyrics found');
             }
@@ -505,15 +509,28 @@ class LyricsController {
         this.renderCard();
     }
 
+    // Plain lyrics -> lines without times; blank lines (stanza breaks) collapse to one break
+    static parsePlain(text) {
+        const out = [];
+        for (const raw of String(text || '').split(/\r?\n/)) {
+            const t = raw.trim();
+            if (t) out.push({ time: null, text: t });
+            else if (out.length && out[out.length - 1].text) out.push({ time: null, text: '', isBreak: true });
+        }
+        while (out.length && !out[out.length - 1].text) out.pop();
+        return out;
+    }
+
     // Renders every lyric line into the scrollable list
     buildList() {
         const list = this.el.list;
         if (!list) return;
         list.textContent = '';
+        if (this.el.overlay) this.el.overlay.classList.toggle('lyrics-overlay--plain', this.kind === 'plain');
         this.lineEls = this.lines.map((line, i) => {
             const div = document.createElement('div');
-            div.className = line.text ? 'lyric' : 'lyric lyric--gap';
-            div.textContent = line.text || '♪';
+            div.className = line.isBreak ? 'lyric lyric--break' : (line.text ? 'lyric' : 'lyric lyric--gap');
+            div.textContent = line.isBreak ? '' : (line.text || '♪');
             div.dataset.i = String(i);
             list.appendChild(div);
             return div;
@@ -532,9 +549,10 @@ class LyricsController {
     updatePadding() {
         const { scroller, list } = this.el;
         if (!scroller || !list) return;
-        const half = `${Math.round(scroller.clientHeight / 2)}px`;
-        list.style.paddingTop = half;
-        list.style.paddingBottom = half;
+        // Synced lines scroll to the centre; unsynced text starts near the top of the fade
+        const top = Math.round(scroller.clientHeight * (this.kind === 'plain' ? 0.2 : 0.5));
+        list.style.paddingTop = `${top}px`;
+        list.style.paddingBottom = `${Math.round(scroller.clientHeight / 2)}px`;
     }
 
     scrollToIndex(i, smooth = true) {
@@ -552,7 +570,7 @@ class LyricsController {
     resumeFollow() {
         this.followPausedUntil = 0;
         if (this.el.resync) this.el.resync.classList.add('hidden');
-        this.scrollToIndex(this.currentIndex);
+        if (this.kind === 'synced') this.scrollToIndex(this.currentIndex);
     }
 
     clear() {
@@ -645,7 +663,7 @@ class LyricsController {
     }
 
     showsLines() {
-        return this.enabled && this.kind === 'synced' && this.lines.length > 0;
+        return this.enabled && (this.kind === 'synced' || this.kind === 'plain') && this.lines.length > 0;
     }
 
     renderFocus() {
