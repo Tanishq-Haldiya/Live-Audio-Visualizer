@@ -17,10 +17,11 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 ## ✨ Features
 
 ### 🎤 Automatic Song Detection & Timed Lyrics
-- **Recognizes what's playing**: In PC audio and microphone mode, a ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) audio fingerprinting through a small Cloudflare Worker. The app re-checks every ~30 s to follow song changes and correct drift, and pauses the lyrics while the audio is silent.
+- **Exact sync on Windows (default)**: Run the small [local helper](helper/README.md) and PC audio mode takes the song and position from Windows' media controls. Lyrics follow jumps and song changes in about a second, and no audio leaves your PC.
+- **ACRCloud recognition (optional, off by default)**: For the microphone, or PC audio without the helper. Turn on **Settings → Lyrics → Identify songs with ACRCloud**, and a ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) audio fingerprinting through a small Cloudflare Worker. To save requests it re-checks once about 45 s after a match, then every ~90 s, plus right after the song should end. In between, it listens for the short silence players leave between tracks, so skipping to another song is usually picked up in about 8-10 s. Jumping within a song leaves no silence, so click the line you hear (or **Re-identify**) to catch up straight away. Lyrics pause while the audio is silent.
 - **Works with any language**: Lyrics come from [LRCLIB](https://lrclib.net), a free, open synced-lyrics database with English, Hindi, and many other languages.
 - **Uploaded files need no recognition**: The song is read from the file's tags (ID3 for MP3, Vorbis comments for FLAC/OGG/Opus) or from an `Artist - Title` filename, and sync is exact because the position comes from the player itself. No audio leaves your device.
-- **Synced, scrollable lyrics**: A centred column of every line. The current line is highlighted with a karaoke-style fill and kept in the middle of the screen, and lines fade towards the edges. Scroll with the wheel, touch or arrow keys to browse; auto-follow resumes after a few seconds or via **Back to current line**. For uploaded files, clicking a line jumps the song there. If LRCLIB only has unsynced (plain) lyrics for a song, the full text is shown instead, without highlighting, for you to scroll through yourself.
+- **Synced, scrollable lyrics**: A centred column of every line. The current line is highlighted with a karaoke-style fill and kept in the middle of the screen, and lines fade towards the edges. Scroll with the wheel, touch or arrow keys to browse; auto-follow resumes after a few seconds or via **Back to current line**. For uploaded files, clicking a line jumps the song there. For PC audio and the microphone, click the line you're hearing to sync the lyrics to it instantly. Clicked one by accident? **Re-identify** on the card undoes it. If LRCLIB only has unsynced (plain) lyrics for a song, the full text is shown instead, without highlighting, for you to scroll through yourself.
 - **Version-aware**: Lyrics are matched to the song's length. If a different edit is timed differently, switch between alternative timed versions from the now-playing card (`V`).
 - **Timing controls**: Nudge lyrics ±0.25 s with `[` / `]`, saved separately for files, PC audio and microphone.
 - **Lyrics styling**: Text size, a readability backdrop, a highlight coloured from the active palette, and a focus mode that dims the visualizer while lyrics show.
@@ -60,9 +61,9 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 - **32-Bit Float Audio Resolution**: Eliminates 8-bit integer quantization steps and staircasing in the waveform visualization.
 
 ### 🎨 Customizable Settings
-- **Color Palettes**: Rainbow, Rainbow Gradient, Sunset Gradient, Cyberpunk Neon, Ocean, Fire, and Purple themes.
+- **Color Palettes**: Rainbow Gradient (default), Rainbow, Sunset Gradient, Cyberpunk Neon, Ocean, Fire, and Purple themes.
 - **Sensitivity Slider**: Dynamic gain scaling from `0.1x` to `10.0x`.
-- **FFT Size**: Selectable frequency resolution (`128`, `256`, `512`, `1024`, `2048` bins).
+- **FFT Size**: Selectable frequency resolution (`128`, `256`, `512`, `1024`, `2048` samples, default `2048`).
 - **Temporal Smoothing**: Adjustable smoothing time constant (`0.0` to `0.9`).
 
 ---
@@ -75,30 +76,52 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
    - Select the **Entire Screen** tab.
    - Check the **Share system audio** box at the bottom.
    - Click **Share**.
-3. Play music from any app. The visualizer reacts instantly, and after ~6–8 seconds the song is recognized and its lyrics start scrolling.
+3. Play music from any app. The visualizer reacts instantly. For lyrics, set up one of the two options below.
 
 > System-audio sharing works best in **Chrome or Edge on Windows**. Other browsers and operating systems may only offer to share a single tab's audio, or no audio at all.
 
+### Getting Lyrics for PC Audio
+| | Windows helper | ACRCloud |
+| --- | --- | --- |
+| **Setting** (Settings → Lyrics) | *Use Windows media info*, on by default on Windows | *Identify songs with ACRCloud*, off by default |
+| **Setup** | Start a small script on your PC | None |
+| **Works with** | PC audio, from players that appear in Windows' media controls | PC audio and microphone |
+| **Song changes and jumps** | About a second | About 8-10 s for a new song; click the line you hear after a jump |
+| **Limits** | None | A shared request quota |
+| **Audio leaves your device** | No | Yes, short clips |
+
+To use the helper:
+1. Get this repository (**Code → Download ZIP**, then extract it, or clone it).
+2. Double-click `helper/start-helper.cmd` and keep its window open. A website can't start it for you.
+3. Click **Capture PC Audio**. If the browser asks to let the site reach your local network or device, allow it.
+
+If both are on, the helper is used first and ACRCloud takes over when the helper has no song. More in [`helper/README.md`](helper/README.md).
+
 ### Using Your Microphone
 1. Click **Start with Microphone** on the welcome screen, or the microphone icon in the dock.
-2. Grant microphone permission when prompted. Songs playing nearby are recognized the same way as PC audio.
+2. Grant microphone permission when prompted. To recognize songs playing nearby, turn on **Settings → Lyrics → Identify songs with ACRCloud**; the Windows helper only knows what your PC is playing.
 
 ### Uploading an Audio File
 1. Click the file icon in the dock.
 2. Pick a local audio file. Tagged files, or files named like `Artist - Title.mp3`, get lyrics automatically. A sample `test_tone.wav` is included in the repository.
 
 ### 🔒 Privacy
-- **PC audio & microphone**: Only while *Auto-identify songs* is on (Settings → Lyrics), short audio clips (~10 s) are sent to ACRCloud via the project's Cloudflare Worker to identify the song. Neither the app nor its Worker keeps the clips. Turn the setting off to keep all audio on your device.
+- **PC audio & microphone**: No audio leaves your device by default. Only while *Identify songs with ACRCloud* is on (Settings → Lyrics), short audio clips (~10 s) are sent to ACRCloud via the project's Cloudflare Worker to identify the song. Neither the app nor its Worker keeps the clips.
+- **Windows helper**: Song details go from your PC to the page in your own browser. While the helper supplies the song, no audio is sent to ACRCloud. The title and artist are sent to LRCLIB to look up lyrics.
 - **Uploaded files**: Audio never leaves your device. Only the song title and artist are sent to LRCLIB to look up lyrics.
 
 ### 🩺 Troubleshooting
 | What you see | What to try |
 | --- | --- |
 | *No system audio detected* | In the share dialog, choose **Entire Screen** and tick **Share system audio**. |
+| *No song from Windows* | Start `helper/start-helper.cmd` and play something, or turn on ACRCloud in Settings → Lyrics. |
+| The helper is running but the live site doesn't use it | Check that *Use Windows media info* is on, and allow local network access for the site in your browser's site settings. In Brave, that's `brave://settings/content/localhostAccess`. |
+| *Turn on ACRCloud…* | Microphone mode needs it to recognize songs: Settings → Lyrics → *Identify songs with ACRCloud*. |
 | *Song not recognized — still listening…* | Make sure the music is loud enough and not a cover, remix, or live version; click **Re-identify** on the card. |
 | *No lyrics found* / *Instrumental* | LRCLIB has no lyrics for that song (or it is instrumental). You can add them at [lrclib.net](https://lrclib.net). |
+| Lyrics out of sync after clicking a line | Click **Re-identify** on the card to go back to the detected position. |
 | Lyrics consistently early or late | Nudge with `[` / `]`, or try another lyrics version with `V`. |
-| *Recognition quota reached* | The ACRCloud request quota is used up; recognition resumes later. File lyrics keep working. |
+| *Recognition quota reached* | The ACRCloud request quota is used up. The Windows helper and file lyrics keep working. |
 
 ---
 
@@ -125,7 +148,7 @@ The site itself needs no build tools, Node modules, or package managers.
 
 3. **Open** `http://localhost:8080` in Chrome or Edge.
 
-Visualizations and file lyrics work right away. On `localhost`, song recognition uses a local Worker at `http://127.0.0.1:8787`; to enable it, run the Worker locally as described in [`worker/README.md`](worker/README.md#local-development) (`npx wrangler dev` with your own ACRCloud keys).
+Visualizations and file lyrics work right away. So does the Windows helper. On `localhost`, ACRCloud recognition (off by default) uses a local Worker at `http://127.0.0.1:8787`; to enable it, run the Worker locally as described in [`worker/README.md`](worker/README.md#local-development) (`npx wrangler dev` with your own ACRCloud keys).
 
 ### ☁️ Deploying Your Own Recognition Worker
 Forks need their own Worker and ACRCloud project, because the API secret must stay server-side:
@@ -146,10 +169,12 @@ The full guide is in [`worker/README.md`](worker/README.md).
 | `index.html` | Page markup: welcome screen, canvas, now-playing card, lyrics, dock, settings drawer. |
 | `app.js` | `AudioVisualizer`: audio sources, Web Audio graph, rendering loop, visualizations, UI wiring. |
 | `lyrics.js` | LRC parser, LRCLIB lookup, scrollable lyrics, now-playing card, lyric settings. |
+| `nowplaying.js` | Reads the song and position from the optional Windows helper. |
+| `helper/` | The optional Windows helper (PowerShell, nothing to install). |
 | `recognizer.js` | Rolling audio capture, WAV clip encoding, recognition scheduling, song-position tracking. |
 | `capture-worklet.js` | AudioWorklet that streams mono audio to `recognizer.js`. |
 | `tags.js` | Dependency-free reader for ID3, FLAC, and Ogg/Opus tags. |
-| `config.js` | Recognition Worker URL (live site vs. `localhost`). |
+| `config.js` | Recognition Worker URL (live site vs. `localhost`), helper URL, and which song sources are on by default. |
 | `style.css` | Styles for the welcome screen and player UI. |
 | `worker/` | Cloudflare Worker that signs ACRCloud requests and keeps the secret off the client. |
 

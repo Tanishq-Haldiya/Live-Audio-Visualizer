@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Live Audio Visualizer</title>
-    <link rel="stylesheet" href="style.css?v=11">
+    <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
     <!-- Welcome Screen -->
@@ -137,8 +137,8 @@
                 <div class="setting">
                     <label for="colorScheme" class="setting-label">Color scheme</label>
                     <select id="colorScheme" class="form-control">
-                        <option value="rainbow" selected>Rainbow</option>
-                        <option value="gradient">Rainbow Gradient</option>
+                        <option value="rainbow">Rainbow</option>
+                        <option value="gradient" selected>Rainbow Gradient</option>
                         <option value="sunset">Sunset Gradient</option>
                         <option value="neon">Neon / Cyberpunk</option>
                         <option value="ocean">Ocean</option>
@@ -174,8 +174,8 @@
                         <option value="128">128</option>
                         <option value="256">256</option>
                         <option value="512">512</option>
-                        <option value="1024" selected>1024</option>
-                        <option value="2048">2048</option>
+                        <option value="1024">1024</option>
+                        <option value="2048" selected>2048</option>
                     </select>
                 </div>
                 <div class="setting">
@@ -191,10 +191,14 @@
                     <input type="checkbox" id="lyricsEnabled" class="switch" checked>
                 </label>
                 <label class="toggle-row">
-                    <span>Auto-identify songs<small>PC audio &amp; microphone</small></span>
-                    <input type="checkbox" id="autoIdentify" class="switch" checked>
+                    <span>Use Windows media info<small>PC audio, needs the local helper</small></span>
+                    <input type="checkbox" id="useHelper" class="switch">
                 </label>
-                <p class="setting-note">To identify songs, short audio clips (about 10 s) are sent to ACRCloud. Uploaded files use their own tags instead, so no audio leaves your device.</p>
+                <label class="toggle-row">
+                    <span>Identify songs with ACRCloud<small>Microphone, and PC audio without the helper</small></span>
+                    <input type="checkbox" id="autoIdentify" class="switch">
+                </label>
+                <p class="setting-note">ACRCloud gets short audio clips (about 10 s) while it's in use. With it off, no audio leaves your device: Windows media info comes from your PC, and uploaded files use their own tags.</p>
 
                 <h3 class="setting-heading">Appearance</h3>
                 <div class="setting">
@@ -237,10 +241,11 @@
         </div>
     </div>
 
-    <script src="config.js?v=3"></script>
+    <script src="config.js?v=5"></script>
     <script src="tags.js?v=1"></script>
-    <script src="lyrics.js?v=5"></script>
-    <script src="recognizer.js?v=2"></script>
-    <script src="app.js?v=18"></script>
+    <script src="lyrics.js?v=10"></script>
+    <script src="recognizer.js?v=7"></script>
+    <script src="nowplaying.js?v=2"></script>
+    <script src="app.js?v=24"></script>
 </body>
 </html>

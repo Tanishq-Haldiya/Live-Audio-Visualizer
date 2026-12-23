@@ -186,7 +186,11 @@ class LyricsController {
         this.settingsKey = 'lav.lyricsSettings.v1';
         const saved = this.loadSettings();
         this.enabled = saved.enabled !== false;
-        this.autoIdentify = saved.autoIdentify !== false;
+        // Song sources saved before `sources: 2` were mostly the old defaults, not choices: start over
+        const config = window.LAV_CONFIG || {};
+        const sources = saved.sources === 2 ? saved : {};
+        this.autoIdentify = typeof sources.autoIdentify === 'boolean' ? sources.autoIdentify : !!config.useAcrcloudByDefault;
+        this.useHelper = typeof sources.useHelper === 'boolean' ? sources.useHelper : !!config.useHelperByDefault;
         this.offsets = Object.assign({ file: 0, system: 0, mic: 0 }, saved.offsets || {});
         this.style = Object.assign({
             size: 1,            // font scale
@@ -210,7 +214,8 @@ class LyricsController {
         this.lastProgressText = '';
         this.onIdentifyRequest = null;
         this.onAutoIdentifyChange = null;
-        this.onSeek = null;             // (seconds) => void; set for seekable sources (files)
+        this.onUseHelperChange = null;
+        this.onSeek = null;             // (seconds) => void; a lyric line was clicked
         this.lineEls = [];
         this.currentEl = null;
         this.followPausedUntil = 0;     // while the user scrolls, auto-follow pauses until this time
@@ -225,6 +230,7 @@ class LyricsController {
             enabled: $('lyricsEnabled'),
             dockToggle: $('dockLyrics'),
             autoIdentify: $('autoIdentify'),
+            useHelper: $('useHelper'),
             offsetValue: $('lyricsOffsetValue'),
             earlier: $('lyricsEarlier'),
             later: $('lyricsLater'),
@@ -256,10 +262,15 @@ class LyricsController {
         try { return JSON.parse(localStorage.getItem(this.settingsKey)) || {}; } catch (e) { return {}; }
     }
 
+    // Whether the current live source has any way to find out the song
+    get canIdentify() {
+        return this.autoIdentify || (this.useHelper && this.sourceType === 'system');
+    }
+
     saveSettings() {
         try {
             localStorage.setItem(this.settingsKey, JSON.stringify({
-                enabled: this.enabled, autoIdentify: this.autoIdentify, offsets: this.offsets, style: this.style
+                enabled: this.enabled, autoIdentify: this.autoIdentify, useHelper: this.useHelper, sources: 2, offsets: this.offsets, style: this.style
             }));
         } catch (e) { /* ignore */ }
     }
@@ -274,6 +285,14 @@ class LyricsController {
                 this.autoIdentify = e.autoIdentify.checked;
                 this.saveSettings();
                 if (this.onAutoIdentifyChange) this.onAutoIdentifyChange(this.autoIdentify);
+            });
+        }
+        if (e.useHelper) {
+            e.useHelper.checked = this.useHelper;
+            e.useHelper.addEventListener('change', () => {
+                this.useHelper = e.useHelper.checked;
+                this.saveSettings();
+                if (this.onUseHelperChange) this.onUseHelperChange(this.useHelper);
             });
         }
         if (e.earlier) e.earlier.addEventListener('click', () => this.nudge(-0.25));
@@ -304,7 +323,7 @@ class LyricsController {
             });
             e.list.addEventListener('click', (ev) => {
                 const lineEl = ev.target.closest('.lyric');
-                if (!lineEl || !this.onSeek || this.sourceType !== 'file' || this.kind !== 'synced') return;
+                if (!lineEl || !this.onSeek || this.sourceType === 'none' || this.kind !== 'synced') return;
                 const line = this.lines[parseInt(lineEl.dataset.i, 10)];
                 if (!line) return;
                 this.onSeek(line.time + (this.offsets[this.sourceType] || 0) + 0.02);
@@ -394,7 +413,7 @@ class LyricsController {
 
     setSource(type) {
         this.sourceType = type;
-        if (this.el.overlay) this.el.overlay.classList.toggle('lyrics-overlay--seekable', type === 'file');
+        if (this.el.overlay) this.el.overlay.classList.toggle('lyrics-overlay--seekable', type !== 'none');
         this.renderOffset();
         this.render();
     }
@@ -551,7 +570,7 @@ class LyricsController {
     resumeFollow() {
         this.followPausedUntil = 0;
         if (this.el.resync) this.el.resync.classList.add('hidden');
-        this.scrollToIndex(this.currentIndex);
+        if (this.kind === 'synced') this.scrollToIndex(this.currentIndex);
     }
 
     clear() {
@@ -681,7 +700,7 @@ class LyricsController {
         const live = this.sourceType === 'system' || this.sourceType === 'mic';
         const visible = this.sourceType !== 'none';
         e.np.classList.toggle('hidden', !visible);
-        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !this.autoIdentify);
+        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !this.canIdentify);
         if (!visible) return;
 
         const sourceLabel = { system: 'PC audio', mic: 'Microphone', file: 'Audio file' }[this.sourceType] || '';
@@ -705,8 +724,8 @@ class LyricsController {
             e.npArtist.textContent = this.track.artist || '';
             e.npNote.textContent = this.statusText;
         } else {
-            e.npTitle.textContent = live && this.autoIdentify ? 'Waiting for a song' : sourceLabel;
-            e.npArtist.textContent = this.statusText || (live && !this.autoIdentify ? 'Song recognition is off' : '');
+            e.npTitle.textContent = live && this.canIdentify ? 'Waiting for a song' : sourceLabel;
+            e.npArtist.textContent = this.statusText || (live && !this.canIdentify ? 'Song recognition is off' : '');
             e.npNote.textContent = '';
         }
 

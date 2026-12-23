@@ -9,5 +9,12 @@ const LAV_IS_LOCAL = ['localhost', '127.0.0.1'].includes(location.hostname);
 window.LAV_CONFIG = {
     recognizeEndpoint: LAV_IS_LOCAL
         ? 'http://127.0.0.1:8787/identify'
-        : 'https://lav-recognize.tanishq-haldiya.workers.dev/identify'
+        : 'https://lav-recognize.tanishq-haldiya.workers.dev/identify',
+    // Optional Windows helper that reports the playing song and position (see helper/)
+    helperUrl: 'http://localhost:8788/now',
+    // Browsers may ask permission before a website can reach a program on the same computer, so
+    // the helper is only looked for by default where it can run at all
+    useHelperByDefault: /Windows/.test(navigator.userAgent),
+    // Sends short audio clips to ACRCloud and uses its request quota, so users choose to turn it on
+    useAcrcloudByDefault: false
 };
