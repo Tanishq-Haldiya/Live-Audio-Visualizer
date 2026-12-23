@@ -250,7 +250,8 @@ class LyricsController {
             npDuration: $('npDuration'),
             npFill: $('npBarFill'),
             npVersion: $('npVersion'),
-            identifyNow: $('identifyNow')
+            identifyNow: $('identifyNow'),
+            getHelper: $('getHelper')
         };
 
         this.bindControls();
@@ -281,19 +282,11 @@ class LyricsController {
         if (e.dockToggle) e.dockToggle.addEventListener('click', () => this.setEnabled(!this.enabled));
         if (e.autoIdentify) {
             e.autoIdentify.checked = this.autoIdentify;
-            e.autoIdentify.addEventListener('change', () => {
-                this.autoIdentify = e.autoIdentify.checked;
-                this.saveSettings();
-                if (this.onAutoIdentifyChange) this.onAutoIdentifyChange(this.autoIdentify);
-            });
+            e.autoIdentify.addEventListener('change', () => this.setAutoIdentify(e.autoIdentify.checked));
         }
         if (e.useHelper) {
             e.useHelper.checked = this.useHelper;
-            e.useHelper.addEventListener('change', () => {
-                this.useHelper = e.useHelper.checked;
-                this.saveSettings();
-                if (this.onUseHelperChange) this.onUseHelperChange(this.useHelper);
-            });
+            e.useHelper.addEventListener('change', () => this.setUseHelper(e.useHelper.checked));
         }
         if (e.earlier) e.earlier.addEventListener('click', () => this.nudge(-0.25));
         if (e.later) e.later.addEventListener('click', () => this.nudge(0.25));
@@ -344,6 +337,28 @@ class LyricsController {
             else if (ev.key === 'l' || ev.key === 'L') this.setEnabled(!this.enabled);
             else if (ev.key === 'v' || ev.key === 'V') this.cycleVersion();
         });
+    }
+
+    setAutoIdentify(on) {
+        if (on === this.autoIdentify) return;
+        this.autoIdentify = on;
+        if (this.el.autoIdentify) this.el.autoIdentify.checked = on;
+        this.saveSettings();
+        if (this.onAutoIdentifyChange) this.onAutoIdentifyChange(on);
+    }
+
+    setUseHelper(on) {
+        if (on === this.useHelper) return;
+        this.useHelper = on;
+        if (this.el.useHelper) this.el.useHelper.checked = on;
+        this.saveSettings();
+        if (this.onUseHelperChange) this.onUseHelperChange(on);
+    }
+
+    // The Windows helper didn't answer: offer to set it up on the card
+    setHelperMissing(missing) {
+        this.helperMissing = missing;
+        this.renderCard();
     }
 
     setEnabled(on) {
@@ -701,6 +716,10 @@ class LyricsController {
         const visible = this.sourceType !== 'none';
         e.np.classList.toggle('hidden', !visible);
         if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !this.canIdentify);
+        if (e.getHelper) {
+            const offer = this.helperMissing && this.useHelper && this.sourceType === 'system' && !this.track;
+            e.getHelper.classList.toggle('hidden', !offer);
+        }
         if (!visible) return;
 
         const sourceLabel = { system: 'PC audio', mic: 'Microphone', file: 'Audio file' }[this.sourceType] || '';
