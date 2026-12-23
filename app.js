@@ -91,7 +91,20 @@ class AudioVisualizer {
                 this.lyrics.setClock(() => this.helper.getPosition());
                 this.lyrics.setTrack(track);
             },
-            onUnavailable: () => this.attachRecognizer()
+            onUnavailable: () => this.attachRecognizer(),
+            onReachable: (reachable) => {
+                this.lyrics.setHelperMissing(!reachable);
+                if (!this.helper.active && !this.lyrics.autoIdentify) this.showSongSourceHint();
+            }
+        });
+        this.helperSetup = new HelperSetup({
+            helper: this.helper,
+            isLive: () => this.audioSourceType === 'system',
+            onConnected: () => {
+                this.lyrics.setUseHelper(true); // setting it up means wanting to use it
+                if (!this.helper.active) this.helper.refresh();
+            },
+            onUseAcrcloud: () => this.lyrics.setAutoIdentify(true)
         });
         this.lyrics.onUseHelperChange = () => {
             if (this.audioSourceType === 'system') this.startRecognition();
@@ -134,7 +147,9 @@ class AudioVisualizer {
     showSongSourceHint() {
         const helper = this.audioSourceType === 'system' && this.lyrics.useHelper;
         this.lyrics.setStatus(helper
-            ? 'No song from Windows. Start the helper, or turn on ACRCloud in Settings → Lyrics'
+            ? (this.helper.reachable
+                ? 'Helper connected. Play a song to see its lyrics'
+                : 'To show lyrics, run the free Windows helper on this PC')
             : 'Turn on ACRCloud in Settings → Lyrics to recognize songs', 'idle');
     }
 

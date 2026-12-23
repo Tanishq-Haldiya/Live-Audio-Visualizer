@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Live Audio Visualizer</title>
-    <link rel="stylesheet" href="style.css?v=12">
+    <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
     <!-- Welcome Screen -->
@@ -26,6 +26,7 @@
                 <button id="startButton" class="btn btn--primary btn--lg">Start with Microphone</button>
                 <button id="startSystemButton" class="btn btn--secondary btn--lg">Capture PC Audio</button>
             </div>
+            <p id="welcomeHelper" class="welcome-helper hidden">Want lyrics for the music on your PC? Browsers can't see which song is playing, so you also need a small free helper. <button type="button" class="link-btn" data-open-helper>Get the Windows helper</button></p>
         </div>
     </div>
 
@@ -50,6 +51,10 @@
                     <span id="npDuration">0:00</span>
                 </div>
                 <div class="np-actions">
+                    <button id="getHelper" class="np-action np-action--primary hidden" data-open-helper>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+                        Get the Windows helper
+                    </button>
                     <button id="npVersion" class="np-action hidden" title="Switch to another timed version of these lyrics (V)"></button>
                     <button id="identifyNow" class="np-action hidden" title="Identify the song again">
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
@@ -194,6 +199,7 @@
                     <span>Use Windows media info<small>PC audio, needs the local helper</small></span>
                     <input type="checkbox" id="useHelper" class="switch">
                 </label>
+                <p class="setting-note">The helper is a small free program that has to run on this PC. <button type="button" class="link-btn" data-open-helper>Get or check the helper</button></p>
                 <label class="toggle-row">
                     <span>Identify songs with ACRCloud<small>Microphone, and PC audio without the helper</small></span>
                     <input type="checkbox" id="autoIdentify" class="switch">
@@ -241,11 +247,47 @@
         </div>
     </div>
 
+    <!-- Windows helper setup -->
+    <dialog id="helperDialog" class="helper-dialog" aria-labelledby="helperTitle">
+        <div class="helper-body">
+            <button id="helperClose" class="helper-close" aria-label="Close">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+            </button>
+            <h2 id="helperTitle">Get lyrics for PC audio</h2>
+            <p>Browsers can't see which song you're playing. This small free helper reads the title and position from Windows and gives them to this page. It has to run on <strong>your own PC</strong>, and needs Windows 10 or 11.</p>
+            <ol class="helper-steps">
+                <li>
+                    <strong>Download and extract it</strong>
+                    <span>Right-click the ZIP and choose <em>Extract All</em>.</span>
+                    <a class="helper-download" href="helper/lyrics-helper.zip" download>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>
+                        Download helper (ZIP)
+                    </a>
+                </li>
+                <li>
+                    <strong>Double-click <code>start-helper.cmd</code></strong>
+                    <span>Keep its window open while you listen. Windows may warn you because it's a downloaded script; you can <a href="https://github.com/Tanishq-Haldiya/Live-Audio-Visualizer/tree/main/helper" target="_blank" rel="noopener">read its code</a> first.</span>
+                </li>
+                <li>
+                    <strong>Play a song and check the connection</strong>
+                    <span>If your browser asks to let this site reach your local network or device, allow it.</span>
+                </li>
+            </ol>
+            <div id="helperStatus" class="helper-status" data-state="unknown">
+                <span class="helper-dot"></span>
+                <span id="helperStatusText" role="status">Not checked yet</span>
+                <button id="helperCheck" class="pill-btn">Check</button>
+            </div>
+            <p class="helper-alt">Don't want to run anything? <button type="button" id="helperUseAcrcloud" class="link-btn">Identify songs with ACRCloud instead</button>. It sends short audio clips to ACRCloud and has a shared limit that can run out.</p>
+        </div>
+    </dialog>
+
     <script src="config.js?v=5"></script>
     <script src="tags.js?v=1"></script>
-    <script src="lyrics.js?v=10"></script>
+    <script src="lyrics.js?v=11"></script>
     <script src="recognizer.js?v=7"></script>
-    <script src="nowplaying.js?v=2"></script>
-    <script src="app.js?v=24"></script>
+    <script src="nowplaying.js?v=3"></script>
+    <script src="helpersetup.js?v=1"></script>
+    <script src="app.js?v=25"></script>
 </body>
 </html>

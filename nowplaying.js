@@ -2,10 +2,11 @@
 // them from Windows' media controls. Exact, instant after jumps, and uses no recognition quota.
 // Calls onTrack while a player reports a song, and onUnavailable when recognition should take over.
 class NowPlayingHelper {
-    constructor({ onTrack, onPause, onUnavailable, isAudible } = {}) {
+    constructor({ onTrack, onPause, onUnavailable, onReachable, isAudible } = {}) {
         this.onTrack = onTrack || (() => {});
         this.onPause = onPause || (() => {});
         this.onUnavailable = onUnavailable || (() => {});
+        this.onReachable = onReachable || (() => {});
         this.isAudible = isAudible || (() => false);
 
         this.POLL_MS = 500;
@@ -17,6 +18,7 @@ class NowPlayingHelper {
         this.running = false;
         this.timer = null;
         this.run = 0;
+        this.reachable = null;      // whether the helper answers; null until the first try
         this.reset();
         // Background tabs are throttled: catch up as soon as the page is visible again
         document.addEventListener('visibilitychange', () => {
@@ -55,7 +57,22 @@ class NowPlayingHelper {
         this.running = false;
         this.run++; // answers still on their way belong to an old run and are dropped
         clearTimeout(this.timer);
+        this.reachable = null;
         this.reset();
+    }
+
+    // One look at the helper, for the setup dialog. Waits long enough to answer a permission prompt.
+    async check() {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 30000);
+        try {
+            const res = await fetch(this.url, { signal: controller.signal, cache: 'no-store' });
+            return res.ok ? await res.json() : null;
+        } catch (e) {
+            return null;
+        } finally {
+            clearTimeout(timeout);
+        }
     }
 
     refresh() {
@@ -96,7 +113,11 @@ class NowPlayingHelper {
         clearTimeout(timeout);
         if (run !== this.run) return;
         const received = performance.now();
+        const answered = data !== null;
+        const changed = answered !== this.reachable;
+        this.reachable = answered;
         this.handle(data, (sent + received) / 2);
+        if (changed) this.onReachable(answered);
         const reachable = data !== null || this.active;
         this.timer = setTimeout(() => this.poll(run), reachable ? this.POLL_MS : this.RETRY_MS);
     }

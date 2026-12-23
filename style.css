@@ -1300,6 +1300,7 @@ input[type="range"]::-moz-range-thumb {
 
 
 /* ---------- Player UI: shared tokens ---------- */
+.helper-dialog,
 .visualizer-container {
   --ui-accent: #32b8c6;
   --ui-glass: rgba(16, 18, 22, 0.72);
@@ -2106,6 +2107,200 @@ input[type="range"]::-moz-range-thumb {
 }
 
 /* Error Display */
+/* Pointers to the Windows helper, and its setup dialog */
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ui-accent, #32b8c6);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.welcome-helper {
+  margin: 20px auto 0;
+  max-width: 460px;
+  font-size: 14px;
+}
+
+.np-action--primary {
+  background: var(--ui-accent);
+  color: #06181b;
+  font-weight: 600;
+}
+
+.np-action--primary:hover {
+  background: #4fcad7;
+}
+
+.helper-dialog {
+  width: min(500px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: #14171c;
+  box-shadow: var(--ui-shadow);
+  overflow-y: auto;
+}
+
+.helper-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.6);
+}
+
+.helper-body {
+  position: relative;
+  padding: 24px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.helper-body h2 {
+  margin: 0 40px 8px 0;
+  font-size: 20px;
+  color: var(--ui-text);
+}
+
+.helper-body p {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.75);
+}
+
+.helper-body a:not(.helper-download) {
+  color: var(--ui-accent);
+}
+
+.helper-body code {
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.1);
+  color: inherit;
+  font-size: 0.92em;
+}
+
+.helper-body svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.helper-close {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ui-muted);
+  cursor: pointer;
+}
+
+.helper-close:hover {
+  background: var(--ui-hover);
+  color: var(--ui-text);
+}
+
+.helper-steps {
+  margin: 18px 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.helper-steps li {
+  position: relative;
+  padding: 0 0 16px 40px;
+  counter-increment: step;
+}
+
+.helper-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(50, 184, 198, 0.18);
+  color: var(--ui-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.helper-steps strong,
+.helper-steps li > span {
+  display: block;
+}
+
+.helper-steps li > span {
+  color: rgba(255, 255, 255, 0.68);
+}
+
+.helper-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: var(--ui-accent);
+  color: #06181b;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.helper-download:hover {
+  background: #4fcad7;
+  color: #06181b;
+}
+
+.helper-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.helper-status > :nth-child(2) {
+  flex: 1;
+}
+
+.helper-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.35);
+}
+
+.helper-status[data-state="checking"] .helper-dot,
+.helper-status[data-state="waiting"] .helper-dot { background: #f5b942; }
+.helper-status[data-state="missing"] .helper-dot { background: #ff6b6b; }
+.helper-status[data-state="ok"] .helper-dot { background: #34d399; }
+
+.helper-body .helper-alt {
+  font-size: 13px;
+  color: var(--ui-muted);
+}
+
 .error-display {
   position: fixed;
   top: 50%;

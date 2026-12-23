@@ -12,12 +12,15 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 
 🌐 **Live Website**: [https://tanishq-haldiya.github.io/Live-Audio-Visualizer/](https://tanishq-haldiya.github.io/Live-Audio-Visualizer/)
 
+> [!IMPORTANT]
+> **Want lyrics for the music playing on your PC?** The website alone can't see which song is playing. You also need the small, free **Windows helper**, running on your own PC: **[download it](https://tanishq-haldiya.github.io/Live-Audio-Visualizer/helper/lyrics-helper.zip)**, extract the ZIP, and double-click `start-helper.cmd`. [Full steps](#getting-lyrics-for-pc-audio). The visualizer itself, and lyrics for uploaded files, work without it.
+
 ---
 
 ## ✨ Features
 
 ### 🎤 Automatic Song Detection & Timed Lyrics
-- **Exact sync on Windows (default)**: Run the small [local helper](helper/README.md) and PC audio mode takes the song and position from Windows' media controls. Lyrics follow jumps and song changes in about a second, and no audio leaves your PC.
+- **Exact sync on Windows (default)**: [Run the small Windows helper](#getting-lyrics-for-pc-audio) on your PC and PC audio mode takes the song and position from Windows' media controls. Lyrics follow jumps and song changes in about a second, and no audio leaves your PC.
 - **ACRCloud recognition (optional, off by default)**: For the microphone, or PC audio without the helper. Turn on **Settings → Lyrics → Identify songs with ACRCloud**, and a ~10 s clip is identified with [ACRCloud](https://www.acrcloud.com) audio fingerprinting through a small Cloudflare Worker. To save requests it re-checks once about 45 s after a match, then every ~90 s, plus right after the song should end. In between, it listens for the short silence players leave between tracks, so skipping to another song is usually picked up in about 8-10 s. Jumping within a song leaves no silence, so click the line you hear (or **Re-identify**) to catch up straight away. Lyrics pause while the audio is silent.
 - **Works with any language**: Lyrics come from [LRCLIB](https://lrclib.net), a free, open synced-lyrics database with English, Hindi, and many other languages.
 - **Uploaded files need no recognition**: The song is read from the file's tags (ID3 for MP3, Vorbis comments for FLAC/OGG/Opus) or from an `Artist - Title` filename, and sync is exact because the position comes from the player itself. No audio leaves your device.
@@ -91,9 +94,11 @@ Capture **internal PC audio (Spotify, YouTube, games)**, your microphone, or a l
 | **Audio leaves your device** | No | Yes, short clips |
 
 To use the helper:
-1. Get this repository (**Code → Download ZIP**, then extract it, or clone it).
-2. Double-click `helper/start-helper.cmd` and keep its window open. A website can't start it for you.
-3. Click **Capture PC Audio**. If the browser asks to let the site reach your local network or device, allow it.
+1. [Download the helper](https://tanishq-haldiya.github.io/Live-Audio-Visualizer/helper/lyrics-helper.zip), then right-click the ZIP and choose **Extract All**. (It's also in the `helper` folder of this repository.)
+2. In the extracted folder, double-click `start-helper.cmd` and keep its window open. Windows may warn you because it's a downloaded script; you can [read its code](helper/now-playing.ps1) first.
+3. Play a song, then click **Capture PC Audio** on the site. If the browser asks to let the site reach your local network or device, allow it.
+
+Everyone who wants lyrics has to run the helper on their own PC: a website can't start it for you, and allowing the browser permission alone isn't enough. **Get the Windows helper** on the site (welcome screen, now-playing card, and Settings → Lyrics) shows these steps and checks the connection.
 
 If both are on, the helper is used first and ACRCloud takes over when the helper has no song. More in [`helper/README.md`](helper/README.md).
 
@@ -114,7 +119,8 @@ If both are on, the helper is used first and ACRCloud takes over when the helper
 | What you see | What to try |
 | --- | --- |
 | *No system audio detected* | In the share dialog, choose **Entire Screen** and tick **Share system audio**. |
-| *No song from Windows* | Start `helper/start-helper.cmd` and play something, or turn on ACRCloud in Settings → Lyrics. |
+| *To show lyrics, run the free Windows helper on this PC* | The helper isn't running on this PC. Click **Get the Windows helper** on the card, or turn on ACRCloud in Settings → Lyrics. |
+| *Helper connected. Play a song…* | The helper works but Windows reports no song. Play something in an app that appears in Windows' media controls. |
 | The helper is running but the live site doesn't use it | Check that *Use Windows media info* is on, and allow local network access for the site in your browser's site settings. In Brave, that's `brave://settings/content/localhostAccess`. |
 | *Turn on ACRCloud…* | Microphone mode needs it to recognize songs: Settings → Lyrics → *Identify songs with ACRCloud*. |
 | *Song not recognized — still listening…* | Make sure the music is loud enough and not a cover, remix, or live version; click **Re-identify** on the card. |
@@ -170,6 +176,7 @@ The full guide is in [`worker/README.md`](worker/README.md).
 | `app.js` | `AudioVisualizer`: audio sources, Web Audio graph, rendering loop, visualizations, UI wiring. |
 | `lyrics.js` | LRC parser, LRCLIB lookup, scrollable lyrics, now-playing card, lyric settings. |
 | `nowplaying.js` | Reads the song and position from the optional Windows helper. |
+| `helpersetup.js` | The *Get the Windows helper* dialog: download, steps, connection check. |
 | `helper/` | The optional Windows helper (PowerShell, nothing to install). |
 | `recognizer.js` | Rolling audio capture, WAV clip encoding, recognition scheduling, song-position tracking. |
 | `capture-worklet.js` | AudioWorklet that streams mono audio to `recognizer.js`. |
