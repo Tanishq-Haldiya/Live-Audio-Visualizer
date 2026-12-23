@@ -105,20 +105,16 @@ class AudioVisualizer {
             }
             this.helper.refresh(); // it may have been started since the last look
             if (!this.lyrics.autoIdentify) {
-                this.lyrics.setWaiting('Turn on auto-identify to recognize songs');
+                this.showSongSourceHint();
                 return;
             }
             this.recognizer.identifyNow();
         };
-        this.lyrics.onAutoIdentifyChange = (on) => {
+        this.lyrics.onAutoIdentifyChange = () => {
             if (this.audioSourceType !== 'mic' && this.audioSourceType !== 'system') return;
             if (this.helper.active) return; // no audio is being sent; applies if recognition takes over
-            if (on) {
-                this.attachRecognizer();
-            } else {
-                this.recognizer.detach();
-                this.lyrics.clear();
-            }
+            this.recognizer.detach();
+            this.attachRecognizer(); // only shows a hint when it's turned off
         };
     }
     
@@ -134,9 +130,21 @@ class AudioVisualizer {
         }
     }
 
+    // Nothing can name the song right now: say what would, on the card only
+    showSongSourceHint() {
+        const helper = this.audioSourceType === 'system' && this.lyrics.useHelper;
+        this.lyrics.setStatus(helper
+            ? 'No song from Windows. Start the helper, or turn on ACRCloud in Settings → Lyrics'
+            : 'Turn on ACRCloud in Settings → Lyrics to recognize songs', 'idle');
+    }
+
     attachRecognizer() {
         this.lyrics.clear();
-        if (!this.lyrics.autoIdentify || !this.source) return;
+        if (!this.source) return;
+        if (!this.lyrics.autoIdentify) {
+            this.showSongSourceHint();
+            return;
+        }
         this.lyrics.setWaiting('Listening…');
         this.recognizer.attach(this.audioContext, this.source);
     }

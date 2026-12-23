@@ -186,10 +186,11 @@ class LyricsController {
         this.settingsKey = 'lav.lyricsSettings.v1';
         const saved = this.loadSettings();
         this.enabled = saved.enabled !== false;
-        this.autoIdentify = saved.autoIdentify !== false;
-        this.useHelper = typeof saved.useHelper === 'boolean'
-            ? saved.useHelper
-            : !!(window.LAV_CONFIG && window.LAV_CONFIG.useHelperByDefault);
+        // Song sources saved before `sources: 2` were mostly the old defaults, not choices: start over
+        const config = window.LAV_CONFIG || {};
+        const sources = saved.sources === 2 ? saved : {};
+        this.autoIdentify = typeof sources.autoIdentify === 'boolean' ? sources.autoIdentify : !!config.useAcrcloudByDefault;
+        this.useHelper = typeof sources.useHelper === 'boolean' ? sources.useHelper : !!config.useHelperByDefault;
         this.offsets = Object.assign({ file: 0, system: 0, mic: 0 }, saved.offsets || {});
         this.style = Object.assign({
             size: 1,            // font scale
@@ -261,10 +262,15 @@ class LyricsController {
         try { return JSON.parse(localStorage.getItem(this.settingsKey)) || {}; } catch (e) { return {}; }
     }
 
+    // Whether the current live source has any way to find out the song
+    get canIdentify() {
+        return this.autoIdentify || (this.useHelper && this.sourceType === 'system');
+    }
+
     saveSettings() {
         try {
             localStorage.setItem(this.settingsKey, JSON.stringify({
-                enabled: this.enabled, autoIdentify: this.autoIdentify, useHelper: this.useHelper, offsets: this.offsets, style: this.style
+                enabled: this.enabled, autoIdentify: this.autoIdentify, useHelper: this.useHelper, sources: 2, offsets: this.offsets, style: this.style
             }));
         } catch (e) { /* ignore */ }
     }
@@ -676,7 +682,7 @@ class LyricsController {
         const live = this.sourceType === 'system' || this.sourceType === 'mic';
         const visible = this.sourceType !== 'none';
         e.np.classList.toggle('hidden', !visible);
-        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !(this.autoIdentify || (this.useHelper && this.sourceType === 'system')));
+        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !this.canIdentify);
         if (!visible) return;
 
         const sourceLabel = { system: 'PC audio', mic: 'Microphone', file: 'Audio file' }[this.sourceType] || '';
@@ -700,8 +706,8 @@ class LyricsController {
             e.npArtist.textContent = this.track.artist || '';
             e.npNote.textContent = this.statusText;
         } else {
-            e.npTitle.textContent = live && this.autoIdentify ? 'Waiting for a song' : sourceLabel;
-            e.npArtist.textContent = this.statusText || (live && !this.autoIdentify ? 'Song recognition is off' : '');
+            e.npTitle.textContent = live && this.canIdentify ? 'Waiting for a song' : sourceLabel;
+            e.npArtist.textContent = this.statusText || (live && !this.canIdentify ? 'Song recognition is off' : '');
             e.npNote.textContent = '';
         }
 

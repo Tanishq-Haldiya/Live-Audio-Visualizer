@@ -1535,6 +1535,11 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .np-note:empty,
+/* No song: this line holds a hint, which must be readable in full */
+#nowPlaying[data-state="idle"] .np-artist {
+  white-space: normal;
+}
+
 .np-artist:empty {
   display: none;
 }
