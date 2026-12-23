@@ -26,4 +26,4 @@ If the helper isn't running, or your player doesn't appear in Windows' media con
 | Card still says *Listening* | Open http://localhost:8788/now. `"active":false` means Windows sees no player. |
 | *Could not start on port 8788* | The helper is already running in another window. |
 | Right song, no lyrics | The player reports an unusual title (common on YouTube), or LRCLIB doesn't have the song. |
-| Lyrics slightly early or late | Click the line you hear, or use `[` and `]`. |
+| Lyrics slightly early or late | Click the line you hear, or use `[` and `]`. **Re-identify** undoes a clicked line. |

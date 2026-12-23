@@ -96,11 +96,14 @@ class AudioVisualizer {
         this.lyrics.onUseHelperChange = () => {
             if (this.audioSourceType === 'system') this.startRecognition();
         };
+        // Re-identify always goes back to the detected position, undoing a clicked line
         this.lyrics.onIdentifyRequest = () => {
+            this.lyrics.resumeFollow();
             if (this.helper.active) {
-                this.helper.refresh();
+                this.helper.resync();
                 return;
             }
+            this.helper.refresh(); // it may have been started since the last look
             if (!this.lyrics.autoIdentify) {
                 this.lyrics.setWaiting('Turn on auto-identify to recognize songs');
                 return;

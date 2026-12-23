@@ -35,6 +35,7 @@ class NowPlayingHelper {
         this.pendingKey = null;
         this.anchor = null;         // { pos, at, playing }; `at` is a performance.now() time
         this.shift = 0;             // correction from clicking a line, for this song only
+        this.reanchor = false;      // take the next reported position even if it's within the jitter
         this.paused = false;
         this.audibleSince = null;
         this.misses = 0;
@@ -74,6 +75,13 @@ class NowPlayingHelper {
     setPosition(seconds) {
         const pos = this.getPosition();
         if (pos !== null) this.shift += seconds - pos;
+    }
+
+    // Drops any clicked-line correction and takes the player's exact position again
+    resync() {
+        this.shift = 0;
+        this.reanchor = true;
+        this.refresh();
     }
 
     async poll(run) {
@@ -130,8 +138,9 @@ class NowPlayingHelper {
 
         if (typeof data.position === 'number') {
             const expected = this.anchor && this.anchor.pos + (this.anchor.playing ? (at - this.anchor.at) / 1000 : 0);
-            if (!this.anchor || this.anchor.playing !== data.playing || Math.abs(expected - data.position) > this.JITTER_SEC) {
+            if (!this.anchor || this.reanchor || this.anchor.playing !== data.playing || Math.abs(expected - data.position) > this.JITTER_SEC) {
                 this.anchor = { pos: data.position, at, playing: data.playing };
+                this.reanchor = false;
             }
         } else {
             this.anchor = null;

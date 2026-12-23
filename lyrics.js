@@ -676,7 +676,7 @@ class LyricsController {
         const live = this.sourceType === 'system' || this.sourceType === 'mic';
         const visible = this.sourceType !== 'none';
         e.np.classList.toggle('hidden', !visible);
-        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !this.autoIdentify);
+        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !(this.autoIdentify || (this.useHelper && this.sourceType === 'system')));
         if (!visible) return;
 
         const sourceLabel = { system: 'PC audio', mic: 'Microphone', file: 'Audio file' }[this.sourceType] || '';

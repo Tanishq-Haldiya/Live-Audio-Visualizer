@@ -57,6 +57,7 @@ class SongRecognizer {
         this.paused = false;
         this.pauseStart = 0;
         this.anchor = null;      // { pos, ctxTime }
+        this.matchedAnchor = null; // while a clicked position is in use: the recognized one it replaced
         this.current = null;     // { acrid, title, artist, album, duration }
         this.nextAttemptAt = 0;
         this.failures = 0;
@@ -195,6 +196,7 @@ class SongRecognizer {
     setPosition(seconds) {
         if (!this.ctx || !this.current) return;
         const t = this.paused ? this.pauseStart : this.ctx.currentTime;
+        if (!this.matchedAnchor) this.matchedAnchor = this.anchor;
         this.anchor = { pos: seconds, ctxTime: t };
         this.freshSince = this.ctx.currentTime;
         this.scheduleAt(this.nextAttemptAt);
@@ -208,6 +210,11 @@ class SongRecognizer {
         }
         this.failures = 0;
         this.blockedUntil = 0;
+        // Undo a clicked line right away: this must work even if the request below fails (quota)
+        if (this.matchedAnchor) {
+            this.anchor = this.matchedAnchor;
+            this.matchedAnchor = null;
+        }
         if (this.current && !this.paused) {
             // Usually pressed because something jumped: older audio would match the old position
             const now = this.ctx.currentTime;
@@ -235,7 +242,7 @@ class SongRecognizer {
         } else if (this.paused && silentFor < 0.5) {
             // Resumed: assume playback continued where it stopped, then confirm soon
             this.paused = false;
-            if (this.anchor) this.anchor.ctxTime += (now - this.pauseStart);
+            for (const a of [this.anchor, this.matchedAnchor]) if (a) a.ctxTime += now - this.pauseStart;
             this.onPause(false);
             this.nextAttemptAt = Math.min(this.nextAttemptAt, now + this.MIN_CLIP_SEC + 1);
             if (!this.current) this.onStatus('Listening…', 'listening');
@@ -390,11 +397,13 @@ class SongRecognizer {
                 // A jump while the request was in flight makes its position stale; the next check covers it
                 const stale = this.freshSince !== null && clipEndCtx <= this.freshSince;
                 if (drift > 0.35 && !stale) this.anchor = newAnchor;
+                if (!stale) this.matchedAnchor = null;
                 if (drift > 1.5) this.falseGaps = 0;
                 else if (wasGap) this.falseGaps++;
             } else {
                 this.current = track;
                 this.anchor = newAnchor;
+                this.matchedAnchor = null;
                 this.checksForSong = 0;
                 this.falseGaps = 0;
                 this.onMatch(track);
@@ -424,6 +433,7 @@ class SongRecognizer {
                 if (this.current && this.failures >= 2) {
                     this.current = null;
                     this.anchor = null;
+                    this.matchedAnchor = null;
                     this.onMatch(null);
                 }
                 this.onStatus('Song not recognized — still listening…', 'missing');
