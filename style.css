@@ -2011,7 +2011,7 @@ input[type="range"]::-moz-range-thumb {
     linear-gradient(90deg, var(--hl-a, #fff), var(--hl-b, #fff));
 }
 
-/* Files can seek: clicking a line jumps there */
+/* Clicking a line jumps there (files) or syncs the lyrics to it (live audio) */
 .lyrics-overlay--seekable .lyric {
   cursor: pointer;
 }

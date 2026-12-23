@@ -187,6 +187,9 @@ class LyricsController {
         const saved = this.loadSettings();
         this.enabled = saved.enabled !== false;
         this.autoIdentify = saved.autoIdentify !== false;
+        this.useHelper = typeof saved.useHelper === 'boolean'
+            ? saved.useHelper
+            : !!(window.LAV_CONFIG && window.LAV_CONFIG.useHelperByDefault);
         this.offsets = Object.assign({ file: 0, system: 0, mic: 0 }, saved.offsets || {});
         this.style = Object.assign({
             size: 1,            // font scale
@@ -210,7 +213,8 @@ class LyricsController {
         this.lastProgressText = '';
         this.onIdentifyRequest = null;
         this.onAutoIdentifyChange = null;
-        this.onSeek = null;             // (seconds) => void; set for seekable sources (files)
+        this.onUseHelperChange = null;
+        this.onSeek = null;             // (seconds) => void; a lyric line was clicked
         this.lineEls = [];
         this.currentEl = null;
         this.followPausedUntil = 0;     // while the user scrolls, auto-follow pauses until this time
@@ -225,6 +229,7 @@ class LyricsController {
             enabled: $('lyricsEnabled'),
             dockToggle: $('dockLyrics'),
             autoIdentify: $('autoIdentify'),
+            useHelper: $('useHelper'),
             offsetValue: $('lyricsOffsetValue'),
             earlier: $('lyricsEarlier'),
             later: $('lyricsLater'),
@@ -259,7 +264,7 @@ class LyricsController {
     saveSettings() {
         try {
             localStorage.setItem(this.settingsKey, JSON.stringify({
-                enabled: this.enabled, autoIdentify: this.autoIdentify, offsets: this.offsets, style: this.style
+                enabled: this.enabled, autoIdentify: this.autoIdentify, useHelper: this.useHelper, offsets: this.offsets, style: this.style
             }));
         } catch (e) { /* ignore */ }
     }
@@ -274,6 +279,14 @@ class LyricsController {
                 this.autoIdentify = e.autoIdentify.checked;
                 this.saveSettings();
                 if (this.onAutoIdentifyChange) this.onAutoIdentifyChange(this.autoIdentify);
+            });
+        }
+        if (e.useHelper) {
+            e.useHelper.checked = this.useHelper;
+            e.useHelper.addEventListener('change', () => {
+                this.useHelper = e.useHelper.checked;
+                this.saveSettings();
+                if (this.onUseHelperChange) this.onUseHelperChange(this.useHelper);
             });
         }
         if (e.earlier) e.earlier.addEventListener('click', () => this.nudge(-0.25));
@@ -303,7 +316,7 @@ class LyricsController {
             });
             e.list.addEventListener('click', (ev) => {
                 const lineEl = ev.target.closest('.lyric');
-                if (!lineEl || !this.onSeek || this.sourceType !== 'file') return;
+                if (!lineEl || !this.onSeek || this.sourceType === 'none') return;
                 const line = this.lines[parseInt(lineEl.dataset.i, 10)];
                 if (!line) return;
                 this.onSeek(line.time + (this.offsets[this.sourceType] || 0) + 0.02);
@@ -393,7 +406,7 @@ class LyricsController {
 
     setSource(type) {
         this.sourceType = type;
-        if (this.el.overlay) this.el.overlay.classList.toggle('lyrics-overlay--seekable', type === 'file');
+        if (this.el.overlay) this.el.overlay.classList.toggle('lyrics-overlay--seekable', type !== 'none');
         this.renderOffset();
         this.render();
     }
@@ -663,7 +676,7 @@ class LyricsController {
         const live = this.sourceType === 'system' || this.sourceType === 'mic';
         const visible = this.sourceType !== 'none';
         e.np.classList.toggle('hidden', !visible);
-        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !this.autoIdentify);
+        if (e.identifyNow) e.identifyNow.classList.toggle('hidden', !live || !(this.autoIdentify || (this.useHelper && this.sourceType === 'system')));
         if (!visible) return;
 
         const sourceLabel = { system: 'PC audio', mic: 'Microphone', file: 'Audio file' }[this.sourceType] || '';

@@ -20,11 +20,11 @@ class AudioVisualizer {
         
         // Settings
         this.settings = {
-            fftSize: 1024,
+            fftSize: 2048,
             smoothingTimeConstant: 0.8,
             gain: 1.0,
             visualizationType: 'bars',
-            colorScheme: 'rainbow'
+            colorScheme: 'gradient'
         };
         
         // Color schemes
@@ -75,8 +75,35 @@ class AudioVisualizer {
                 this.lyrics.setTrack(track);
             }
         });
-        this.lyrics.onSeek = (seconds) => this.seekFile(seconds);
+        // Clicking a line seeks a file; for live audio it tells the app where the song is now
+        this.lyrics.onSeek = (seconds) => {
+            if (this.audioSourceType === 'file') this.seekFile(seconds);
+            else if (this.helper.active) this.helper.setPosition(seconds);
+            else this.recognizer.setPosition(seconds);
+        };
+        // Song info from Windows (exact and free); recognition takes over when there is none
+        this.helper = new NowPlayingHelper({
+            isAudible: () => !!this.dataArray && this.dataArray.some((v) => v > 0),
+            onPause: (paused) => this.lyrics.setPaused(paused),
+            onTrack: (track) => {
+                this.recognizer.detach();
+                this.lyrics.setPaused(false);
+                this.lyrics.setClock(() => this.helper.getPosition());
+                this.lyrics.setTrack(track);
+            },
+            onUnavailable: () => this.attachRecognizer()
+        });
+        this.lyrics.onUseHelperChange = () => {
+            if (this.audioSourceType === 'system') this.startRecognition();
+        };
+        // Re-identify always goes back to the detected position, undoing a clicked line
         this.lyrics.onIdentifyRequest = () => {
+            this.lyrics.resumeFollow();
+            if (this.helper.active) {
+                this.helper.resync();
+                return;
+            }
+            this.helper.refresh(); // it may have been started since the last look
             if (!this.lyrics.autoIdentify) {
                 this.lyrics.setWaiting('Turn on auto-identify to recognize songs');
                 return;
@@ -85,8 +112,9 @@ class AudioVisualizer {
         };
         this.lyrics.onAutoIdentifyChange = (on) => {
             if (this.audioSourceType !== 'mic' && this.audioSourceType !== 'system') return;
+            if (this.helper.active) return; // no audio is being sent; applies if recognition takes over
             if (on) {
-                this.startRecognition();
+                this.attachRecognizer();
             } else {
                 this.recognizer.detach();
                 this.lyrics.clear();
@@ -95,6 +123,18 @@ class AudioVisualizer {
     }
     
     startRecognition() {
+        this.recognizer.detach();
+        this.helper.stop();
+        // The helper knows what this PC plays, so it can't help with the microphone
+        if (this.audioSourceType === 'system' && this.lyrics.useHelper) {
+            this.lyrics.clear();
+            this.helper.start(); // calls attachRecognizer() if it has nothing
+        } else {
+            this.attachRecognizer();
+        }
+    }
+
+    attachRecognizer() {
         this.lyrics.clear();
         if (!this.lyrics.autoIdentify || !this.source) return;
         this.lyrics.setWaiting('Listening…');
@@ -554,6 +594,7 @@ class AudioVisualizer {
             audioFileInput.value = '';
         }
         
+        if (this.helper) this.helper.stop();
         if (this.recognizer) this.recognizer.detach();
         if (this.lyrics) {
             this.lyrics.clear();
@@ -661,6 +702,21 @@ class AudioVisualizer {
         return this.bufferLength;
     }
     
+    // A palette blended into 1024 evenly spaced colours, built once per scheme
+    getBlendTable(scheme) {
+        this.blendTables = this.blendTables || {};
+        if (!this.blendTables[scheme]) {
+            const stops = this.colorSchemes[scheme].map((hex) => [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)));
+            this.blendTables[scheme] = Array.from({ length: 1024 }, (_, i) => {
+                const pos = (i / 1023) * (stops.length - 1);
+                const a = Math.min(stops.length - 2, Math.floor(pos));
+                const rgb = stops[a].map((v, k) => Math.round(v + (stops[a + 1][k] - v) * (pos - a)));
+                return `rgb(${rgb.join(',')})`;
+            });
+        }
+        return this.blendTables[scheme];
+    }
+    
     drawFrequencyBars() {
         const centerY = this.canvas.height / 2;
         const activeBins = this.getActiveBinCount();
@@ -676,14 +732,9 @@ class AudioVisualizer {
         this.ctx.fillStyle = 'rgba(255, 255, 255, 0.15)';
         this.ctx.fillRect(0, centerY - 0.5, this.canvas.width, 1);
         
-        if (isGradientMode) {
-            // Continuous natural color transition across all bars
-            const gradient = this.ctx.createLinearGradient(0, 0, this.canvas.width, 0);
-            for (let c = 0; c < colors.length; c++) {
-                gradient.addColorStop(c / (colors.length - 1), colors[c]);
-            }
-            this.ctx.fillStyle = gradient;
-        }
+        // Continuous colour transition across all bars. One solid colour per bar looks the same as a
+        // canvas gradient fill but is far cheaper where the canvas isn't GPU-accelerated.
+        const blend = isGradientMode ? this.getBlendTable(scheme) : null;
         
         for (let i = 0; i < activeBins; i++) {
             // DC offset suppression on bin 0 (0 Hz electrical bias) so it doesn't spike artificially
@@ -697,7 +748,9 @@ class AudioVisualizer {
             const y = centerY - halfHeight;
             const height = halfHeight * 2;
             
-            if (!isGradientMode) {
+            if (blend) {
+                this.ctx.fillStyle = blend[Math.min(blend.length - 1, Math.floor(((i + 0.5) / activeBins) * blend.length))];
+            } else {
                 const colorIndex = Math.floor((i / activeBins) * colors.length);
                 this.ctx.fillStyle = colors[colorIndex % colors.length];
             }
